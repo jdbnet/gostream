@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { GripVertical, Music, Search, Trash2 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { artworkUrl, emptyRules, formatDuration, parseRules, type Playlist, type SmartRules, type Track } from '../types'
+import TrackUploader from './TrackUploader.vue'
 
 const props = defineProps<{
   playlist: Playlist
@@ -160,6 +161,14 @@ watch(search, () => {
         <p class="text-sm text-textSecondary">{{ total }} tracks · {{ formatDuration(duration) }}</p>
       </div>
     </div>
+
+    <TrackUploader
+      v-if="!isSmart"
+      endpoint="/api/tracks"
+      label="Upload into this playlist"
+      :playlist-id="String(playlist.id)"
+      @uploaded="load"
+    />
 
     <div class="grid gap-3 rounded-xl border border-border bg-surface p-4 md:grid-cols-3">
       <label class="text-xs text-textSecondary">Playback
