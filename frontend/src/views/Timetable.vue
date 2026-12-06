@@ -3,7 +3,15 @@ import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 import { Plus, Trash2, X } from '@lucide/vue'
 
+interface TimetableSchedule {
+  id: number
+  name: string
+  is_active: boolean
+}
+
 const playlists = ref<any[]>([])
+const timetables = ref<TimetableSchedule[]>([])
+const activeTimetableId = ref(0)
 const timetable = ref<any[]>([])
 const timezone = ref('')
 const nowDay = ref(new Date().getDay())
@@ -54,18 +62,93 @@ const form = ref({
 })
 
 const fetchData = async () => {
-  const [plRes, ttRes, cfgRes] = await Promise.all([
+  const [plRes, listRes, ttRes, cfgRes] = await Promise.all([
     fetch('/api/playlists'),
+    fetch('/api/timetables'),
     fetch('/api/timetable'),
     fetch('/api/config')
   ])
   if (plRes.ok) playlists.value = await plRes.json()
+  if (listRes.ok) {
+    timetables.value = await listRes.json()
+    activeTimetableId.value = timetables.value.find((item) => item.is_active)?.id || timetables.value[0]?.id || 0
+  }
   if (ttRes.ok) timetable.value = await ttRes.json()
   if (cfgRes.ok) {
     const cfg = await cfgRes.json()
     timezone.value = cfg.server?.timezone || ''
   }
   tickNow()
+}
+
+const activeTimetable = () => timetables.value.find((item) => item.id === activeTimetableId.value)
+
+const activateTimetable = async (id: number) => {
+  if (!id || timetables.value.find((item) => item.is_active)?.id === id) return
+  const res = await fetch(`/api/timetables/${id}/activate`, { method: 'POST' })
+  if (!res.ok) {
+    alert('Could not switch timetable')
+    return
+  }
+  await fetchData()
+}
+
+const createTimetable = async (copy: boolean) => {
+  const current = activeTimetable()
+  const suggested = copy && current ? `${current.name} copy` : ''
+  const name = prompt(copy ? 'Name for the copied timetable' : 'Name for the new timetable', suggested)
+  if (!name || !name.trim()) return
+  const res = await fetch('/api/timetables', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: name.trim(), copy }),
+  })
+  if (!res.ok) {
+    alert('Could not create timetable')
+    return
+  }
+  const created = await res.json()
+  await fetch(`/api/timetables/${created.id}/activate`, { method: 'POST' })
+  await fetchData()
+}
+
+const renameTimetable = async () => {
+  const current = activeTimetable()
+  if (!current) return
+  const name = prompt('Rename timetable', current.name)
+  if (!name || !name.trim() || name.trim() === current.name) return
+  const res = await fetch(`/api/timetables/${current.id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: name.trim() }),
+  })
+  if (!res.ok) {
+    alert('Could not rename timetable')
+    return
+  }
+  await fetchData()
+}
+
+const deleteTimetable = async () => {
+  const others = timetables.value.filter((item) => !item.is_active)
+  if (others.length === 0) {
+    alert('Switch to another timetable before deleting this one.')
+    return
+  }
+  let target = others[0]
+  if (others.length > 1) {
+    const name = prompt(`Name of the timetable to delete:\n${others.map((item) => item.name).join(', ')}`)
+    const match = others.find((item) => item.name === name?.trim())
+    if (!match) return
+    target = match
+  }
+  if (!confirm(`Delete "${target.name}" and its scheduled blocks?`)) return
+  const res = await fetch(`/api/timetables/${target.id}`, { method: 'DELETE' })
+  if (!res.ok) {
+    alert('Could not delete timetable')
+    return
+  }
+  await fetchData()
 }
 
 const getEntriesForDay = (dayIndex: number) => {
@@ -165,6 +248,22 @@ onUnmounted(() => {
         <Plus class="w-4 h-4 mr-2" />
         Add Schedule
       </button>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <label class="text-sm text-textSecondary" for="timetable-select">Schedule</label>
+      <select
+        id="timetable-select"
+        class="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-textPrimary outline-none focus:border-accent"
+        :value="activeTimetableId"
+        @change="activateTimetable(Number(($event.target as HTMLSelectElement).value))"
+      >
+        <option v-for="item in timetables" :key="item.id" :value="item.id">{{ item.name }}</option>
+      </select>
+      <button type="button" class="rounded-lg border border-border px-3 py-2 text-sm hover:bg-white/5" @click="createTimetable(false)">New</button>
+      <button type="button" class="rounded-lg border border-border px-3 py-2 text-sm hover:bg-white/5" @click="createTimetable(true)">Duplicate</button>
+      <button type="button" class="rounded-lg border border-border px-3 py-2 text-sm hover:bg-white/5" @click="renameTimetable">Rename</button>
+      <button type="button" class="rounded-lg border border-border px-3 py-2 text-sm text-red-400 hover:bg-red-400/10" @click="deleteTimetable">Delete</button>
     </div>
 
     <div class="glass flex-1 rounded-xl border border-border overflow-auto relative">

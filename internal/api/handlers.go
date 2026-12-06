@@ -460,6 +460,79 @@ func (s *Server) handleGetHistory(c *gin.Context) {
 }
 
 // Timetable
+func (s *Server) handleGetTimetables(c *gin.Context) {
+	rows, err := s.database.GetTimetables()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, rows)
+}
+
+func (s *Server) handleCreateTimetable(c *gin.Context) {
+	var req struct {
+		Name string `json:"name"`
+		Copy bool   `json:"copy"`
+	}
+	if err := c.BindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
+		return
+	}
+	row, err := s.database.CreateTimetable(name, req.Copy)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, row)
+}
+
+func (s *Server) handleRenameTimetable(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := c.BindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
+		return
+	}
+	if err := s.database.RenameTimetable(id, name); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+}
+
+func (s *Server) handleActivateTimetable(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	if err := s.database.ActivateTimetable(id); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if s.engine != nil {
+		s.engine.CheckTimetable()
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+}
+
+func (s *Server) handleDeleteTimetableSchedule(c *gin.Context) {
+	id, _ := strconv.Atoi(c.Param("id"))
+	if err := s.database.DeleteTimetable(id); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+}
+
 func (s *Server) handleGetTimetable(c *gin.Context) {
 	entries, err := s.database.GetTimetable()
 	if err != nil {

@@ -56,12 +56,19 @@ CREATE TABLE IF NOT EXISTS play_history (
   was_jingle BOOLEAN DEFAULT FALSE
 );
 
+CREATE TABLE IF NOT EXISTS timetables (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  is_active TINYINT DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS timetable (
   id INT AUTO_INCREMENT PRIMARY KEY,
   playlist_id INT,
   day_of_week INT,
   start_minute INT,
   end_minute INT,
+  timetable_id INT,
   FOREIGN KEY (playlist_id) REFERENCES playlists(id) ON DELETE CASCADE
 );
 

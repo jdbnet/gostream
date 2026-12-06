@@ -82,6 +82,11 @@ func NewServer(cfg *config.Config, database *db.DB, store storage.Backend, engin
 		api.PUT("/playlists/:id/tracks/order", s.handleReorderPlaylistTracks)
 		api.DELETE("/playlists/:id/tracks/:trackId", s.handleRemovePlaylistTrack)
 
+		api.GET("/timetables", s.handleGetTimetables)
+		api.POST("/timetables", s.handleCreateTimetable)
+		api.PUT("/timetables/:id", s.handleRenameTimetable)
+		api.POST("/timetables/:id/activate", s.handleActivateTimetable)
+		api.DELETE("/timetables/:id", s.handleDeleteTimetableSchedule)
 		api.GET("/timetable", s.handleGetTimetable)
 		api.POST("/timetable", s.handleSaveTimetable)
 		api.DELETE("/timetable/:id", s.handleDeleteTimetable)

@@ -28,6 +28,7 @@ func (db *DB) migrate() error {
 		{2, migrateIndexes},
 		{3, migrateSearchIndex},
 		{4, migratePlaylistColumns},
+		{5, migrateTimetables},
 	}
 	for _, step := range steps {
 		done, err := db.migrationApplied(step.version)
@@ -200,6 +201,48 @@ func migrateMariaDBFulltext(db *DB) error {
 		return nil
 	}
 	_, err = db.Exec(`ALTER TABLE tracks ADD FULLTEXT INDEX tracks_ft (title, artist, album, genre)`)
+	return err
+}
+
+func migrateTimetables(db *DB) error {
+	var create string
+	if db.driver == "sqlite" {
+		create = `CREATE TABLE IF NOT EXISTS timetables (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			is_active INTEGER DEFAULT 0
+		)`
+	} else {
+		create = `CREATE TABLE IF NOT EXISTS timetables (
+			id INT AUTO_INCREMENT PRIMARY KEY,
+			name VARCHAR(255) NOT NULL,
+			is_active TINYINT DEFAULT 0
+		)`
+	}
+	if _, err := db.Exec(create); err != nil {
+		return err
+	}
+	if err := addColumn(db, "timetable", columnDef{
+		name:   "timetable_id",
+		sqlite: "INTEGER",
+		mysql:  "INT",
+	}); err != nil {
+		return err
+	}
+	var count int
+	if err := db.Get(&count, `SELECT COUNT(*) FROM timetables`); err != nil {
+		return err
+	}
+	if count == 0 {
+		if _, err := db.Exec(`INSERT INTO timetables (name, is_active) VALUES (?, 1)`, "Default"); err != nil {
+			return err
+		}
+	}
+	var activeID int
+	if err := db.Get(&activeID, `SELECT id FROM timetables WHERE is_active = 1 ORDER BY id ASC LIMIT 1`); err != nil {
+		return err
+	}
+	_, err := db.Exec(`UPDATE timetable SET timetable_id = ? WHERE timetable_id IS NULL OR timetable_id = 0`, activeID)
 	return err
 }
 

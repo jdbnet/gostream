@@ -1,6 +1,7 @@
 package db
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -348,26 +349,59 @@ func (db *DB) GetRecentHistory(limit int) ([]PlayHistoryEntry, error) {
 	return entries, nil
 }
 
+type Timetable struct {
+	ID       int    `db:"id" json:"id"`
+	Name     string `db:"name" json:"name"`
+	IsActive bool   `db:"is_active" json:"is_active"`
+}
+
 type TimetableEntry struct {
 	ID          int `db:"id" json:"id"`
 	PlaylistID  int `db:"playlist_id" json:"playlist_id"`
 	DayOfWeek   int `db:"day_of_week" json:"day_of_week"`
 	StartMinute int `db:"start_minute" json:"start_minute"`
 	EndMinute   int `db:"end_minute" json:"end_minute"`
+	TimetableID int `db:"timetable_id" json:"timetable_id"`
+}
+
+func (db *DB) GetTimetables() ([]Timetable, error) {
+	rows := []Timetable{}
+	err := db.Select(&rows, `SELECT id, name, is_active FROM timetables ORDER BY name ASC`)
+	return rows, err
+}
+
+func (db *DB) ActiveTimetable() (*Timetable, error) {
+	var row Timetable
+	err := db.Get(&row, `SELECT id, name, is_active FROM timetables WHERE is_active = 1 ORDER BY id ASC LIMIT 1`)
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
 }
 
 func (db *DB) GetTimetable() ([]TimetableEntry, error) {
+	active, err := db.ActiveTimetable()
+	if err != nil {
+		return nil, err
+	}
 	entries := []TimetableEntry{}
-	err := db.Select(&entries, "SELECT * FROM timetable ORDER BY day_of_week ASC, start_minute ASC")
+	err = db.Select(&entries, `SELECT * FROM timetable WHERE timetable_id = ? ORDER BY day_of_week ASC, start_minute ASC`, active.ID)
 	return entries, err
 }
 
 func (db *DB) SaveTimetableEntry(entry *TimetableEntry) error {
-	if entry.ID > 0 {
-		_, err := db.NamedExec("UPDATE timetable SET playlist_id=:playlist_id, day_of_week=:day_of_week, start_minute=:start_minute, end_minute=:end_minute WHERE id=:id", entry)
+	active, err := db.ActiveTimetable()
+	if err != nil {
 		return err
 	}
-	res, err := db.NamedExec("INSERT INTO timetable (playlist_id, day_of_week, start_minute, end_minute) VALUES (:playlist_id, :day_of_week, :start_minute, :end_minute)", entry)
+	entry.TimetableID = active.ID
+	if entry.ID > 0 {
+		_, err := db.Exec(`UPDATE timetable SET playlist_id = ?, day_of_week = ?, start_minute = ?, end_minute = ? WHERE id = ? AND timetable_id = ?`,
+			entry.PlaylistID, entry.DayOfWeek, entry.StartMinute, entry.EndMinute, entry.ID, active.ID)
+		return err
+	}
+	res, err := db.Exec(`INSERT INTO timetable (playlist_id, day_of_week, start_minute, end_minute, timetable_id) VALUES (?, ?, ?, ?, ?)`,
+		entry.PlaylistID, entry.DayOfWeek, entry.StartMinute, entry.EndMinute, active.ID)
 	if err == nil {
 		id, _ := res.LastInsertId()
 		entry.ID = int(id)
@@ -376,6 +410,89 @@ func (db *DB) SaveTimetableEntry(entry *TimetableEntry) error {
 }
 
 func (db *DB) DeleteTimetableEntry(id int) error {
-	_, err := db.Exec("DELETE FROM timetable WHERE id = ?", id)
+	active, err := db.ActiveTimetable()
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec("DELETE FROM timetable WHERE id = ? AND timetable_id = ?", id, active.ID)
 	return err
+}
+
+func (db *DB) CreateTimetable(name string, copyActive bool) (*Timetable, error) {
+	res, err := db.Exec(`INSERT INTO timetables (name, is_active) VALUES (?, 0)`, name)
+	if err != nil {
+		return nil, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	if copyActive {
+		active, err := db.ActiveTimetable()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := db.Exec(`INSERT INTO timetable (playlist_id, day_of_week, start_minute, end_minute, timetable_id)
+			SELECT playlist_id, day_of_week, start_minute, end_minute, ? FROM timetable WHERE timetable_id = ?`, id, active.ID); err != nil {
+			return nil, err
+		}
+	}
+	return &Timetable{ID: int(id), Name: name, IsActive: false}, nil
+}
+
+func (db *DB) RenameTimetable(id int, name string) error {
+	_, err := db.Exec(`UPDATE timetables SET name = ? WHERE id = ?`, name, id)
+	return err
+}
+
+func (db *DB) ActivateTimetable(id int) error {
+	tx, err := db.Beginx()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE timetables SET is_active = 0`); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	res, err := tx.Exec(`UPDATE timetables SET is_active = 1 WHERE id = ?`, id)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		_ = tx.Rollback()
+		return fmt.Errorf("timetable not found")
+	}
+	return tx.Commit()
+}
+
+func (db *DB) DeleteTimetable(id int) error {
+	var active int
+	if err := db.Get(&active, `SELECT is_active FROM timetables WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if active == 1 {
+		return fmt.Errorf("the active timetable cannot be deleted")
+	}
+	var count int
+	if err := db.Get(&count, `SELECT COUNT(*) FROM timetables`); err != nil {
+		return err
+	}
+	if count <= 1 {
+		return fmt.Errorf("the last timetable cannot be deleted")
+	}
+	tx, err := db.Beginx()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM timetable WHERE timetable_id = ?`, id); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM timetables WHERE id = ?`, id); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
 }
