@@ -152,7 +152,7 @@ func detectTrailingSilenceStart(inputPath string) float64 {
 		return 0
 	}
 
-	cmd := exec.Command("ffmpeg", "-i", inputPath, "-af", "silencedetect=noise=-70dB:d=0.1", "-f", "null", "-")
+	cmd := exec.Command("ffmpeg", "-i", inputPath, "-vn", "-sn", "-dn", "-af", "silencedetect=noise=-70dB:d=0.1", "-f", "null", "-")
 	stderr, _ := cmd.StderrPipe()
 	if err := cmd.Start(); err != nil {
 		return 0
@@ -190,14 +190,14 @@ func detectTrailingSilenceStart(inputPath string) float64 {
 // NormalizeAudio runs ffmpeg to normalize the input MP3 file to 128kbps CBR, 44100Hz, stereo
 // It also strips silence from the beginning and end of the track.
 func NormalizeAudio(inputPath, outputPath string) error {
-	args := []string{"-y"}
+	args := []string{"-y", "-threads", "1", "-filter_threads", "1"}
 
 	trimStart := detectTrailingSilenceStart(inputPath)
 	if trimStart > 0 {
 		args = append(args, "-to", strconv.FormatFloat(trimStart, 'f', 2, 64))
 	}
 
-	args = append(args, "-i", inputPath, "-af", "silenceremove=start_periods=1:start_duration=0.1:start_threshold=-70dB", "-codec:a", "libmp3lame", "-b:a", "128k", "-ar", "44100", "-ac", "2", outputPath)
+	args = append(args, "-i", inputPath, "-vn", "-sn", "-dn", "-af", "silenceremove=start_periods=1:start_duration=0.1:start_threshold=-70dB", "-codec:a", "libmp3lame", "-b:a", "128k", "-ar", "44100", "-ac", "2", outputPath)
 
 	cmd := exec.Command("ffmpeg", args...)
 
@@ -227,7 +227,8 @@ func TranscodeToStream(inputPath, outputPath string, bitrate, sampleRate int) er
 		return err
 	}
 	args := []string{
-		"-y", "-i", inputPath,
+		"-y", "-threads", "1", "-i", inputPath,
+		"-vn", "-sn", "-dn",
 		"-codec:a", "libmp3lame",
 		"-b:a", fmt.Sprintf("%dk", bitrate),
 		"-ar", strconv.Itoa(sampleRate),

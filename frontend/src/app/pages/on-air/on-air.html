@@ -16,7 +16,7 @@
       <div class="flex min-w-0 flex-1 flex-col gap-3">
         <div class="flex flex-wrap items-center gap-2">
           <app-status [tone]="status.is_connected ? 'ok' : status.is_reconnecting ? 'warn' : 'idle'">
-            {{ status.is_connected ? 'On air' : status.is_reconnecting ? 'Reconnecting to Icecast' : 'Off air' }}
+            {{ status.is_connected ? 'On air' : status.is_reconnecting ? 'Starting' : 'Off air' }}
           </app-status>
           @if (status.on_air.playlist_id) {
             <a hlmBadge variant="secondary" [routerLink]="['/playlists', status.on_air.playlist_id]">{{ status.on_air.playlist_name }}</a>
@@ -42,7 +42,7 @@
         } @else {
           <div>
             <h2 class="text-2xl font-semibold tracking-tight">Nothing playing</h2>
-            <p class="text-muted-foreground text-sm">Check the Icecast details in <a class="underline" routerLink="/settings">Settings</a> if this is unexpected.</p>
+            <p class="text-muted-foreground text-sm">Add tracks to a playlist, then pin it or put it on the timetable.</p>
           </div>
         }
 
@@ -62,8 +62,8 @@
       label="Listeners now"
       icon="lucideHeadphones"
       [value]="status.listeners ?? '–'"
-      [headline]="status.listeners === null ? 'Icecast stats unavailable' : average() + ' on average'"
-      [detail]="status.listeners === null ? 'Set the admin password in Settings' : 'Over the last 6 hours'"
+      [headline]="status.listeners === null ? 'Listener figures unavailable' : average() + ' on average'"
+      [detail]="status.listeners === null ? 'Figures appear once the station is on air' : 'Over the last 6 hours'"
     >
       @if (audienceValues().length > 1) {
         <app-sparkline visual [values]="audienceValues()" [labels]="audienceLabels()" unit="Listeners" ariaLabel="Listeners over the last 6 hours" />

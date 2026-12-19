@@ -38,11 +38,13 @@ func connectSQLite(cfg *config.Config) (*DB, error) {
 		return nil, fmt.Errorf("failed to create database directory: %w", err)
 	}
 
-	dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)", dbPath)
+	dsn := sqliteDSN(dbPath)
 	db, err := sqlx.Connect("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(1)
 
 	database := &DB{DB: db, driver: "sqlite"}
 	if _, err = db.Exec(sqliteSchema); err != nil {
@@ -85,6 +87,8 @@ func connectMariaDB(cfg *config.Config) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	db.SetMaxOpenConns(8)
+	db.SetMaxIdleConns(2)
 
 	database := &DB{DB: db, driver: "mysql"}
 	if _, err = db.Exec(mysqlSchema); err != nil {
@@ -94,6 +98,10 @@ func connectMariaDB(cfg *config.Config) (*DB, error) {
 		return nil, fmt.Errorf("failed to migrate schema: %w", err)
 	}
 	return database, nil
+}
+
+func sqliteDSN(path string) string {
+	return fmt.Sprintf("file:%s?_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)&_pragma=cache_size(-512)&_pragma=mmap_size(0)&_pragma=temp_store(FILE)", path)
 }
 
 func (db *DB) Driver() string {

@@ -207,7 +207,7 @@ export interface Config {
     s3: { endpoint: string; bucket: string; region: string; access_key: string; secret_key: string; path_style: boolean };
   };
   icecast: {
-    protocol: string; host: string; port: number; mount: string; password: string; admin_password: string;
+    enabled: boolean; protocol: string; host: string; port: number; mount: string; password: string; admin_password: string;
     bitrate: number; sample_rate: number; channels: number;
   };
   stream: { jingle_interval: number; reconnect_delay_seconds: number; buffer_seconds: number; listen_url: string };

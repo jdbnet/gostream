@@ -153,10 +153,17 @@ func (l *LocalBackend) Upload(key string, r io.Reader, contentType string) error
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-
-	_, err = io.Copy(f, r)
-	return err
+	_, copyErr := io.Copy(f, r)
+	syncErr := f.Sync()
+	dropFileCache(f)
+	closeErr := f.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	if syncErr != nil {
+		return syncErr
+	}
+	return closeErr
 }
 
 func (l *LocalBackend) Delete(key string) error {
@@ -181,7 +188,7 @@ func (l *LocalBackend) Delete(key string) error {
 
 func (l *LocalBackend) GetStream(key string) (io.ReadCloser, error) {
 	if cached := l.cacheFile(key); cached != "" {
-		if file, err := os.Open(cached); err == nil {
+		if file, err := openUncached(cached); err == nil {
 			return file, nil
 		}
 	}
@@ -190,7 +197,7 @@ func (l *LocalBackend) GetStream(key string) (io.ReadCloser, error) {
 		return nil, err
 	}
 
-	return os.Open(fullPath)
+	return openUncached(fullPath)
 }
 
 func (l *LocalBackend) cacheDestination(key string) string {

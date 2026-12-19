@@ -1,12 +1,14 @@
 package api
 
 import (
+	"context"
 	"embed"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gostream/internal/auth"
 	"gostream/internal/config"
@@ -52,7 +54,7 @@ func TestEverythingPrivateNeedsSignIn(t *testing.T) {
 		"/api/status": true, "/api/auth/me": true, "/api/auth/setup": true, "/api/auth/login": true,
 		"/api/auth/verify-2fa": true, "/api/auth/logout": true, "/api/auth/sso/login": true,
 		"/api/auth/sso/callback": true, "/api/public/station": true, "/api/public/search": true,
-		"/api/public/request": true, "/api/artwork": true,
+		"/api/public/request": true, "/api/artwork": true, "/stream": true,
 	}
 	for _, route := range s.router.Routes() {
 		if public[route.Path] {
@@ -96,5 +98,46 @@ func TestSetupSignInAndPublicBoundaries(t *testing.T) {
 	call(s, "POST", "/api/auth/logout", "", cookies)
 	if w := call(s, "GET", "/api/playlists", "", cookies); w.Code != http.StatusUnauthorized {
 		t.Fatalf("after logout: %d", w.Code)
+	}
+}
+
+func TestStreamMountIsPublic(t *testing.T) {
+	s := testServer(t)
+	w := call(s, "HEAD", "/stream", "", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("HEAD /stream: %d %s", w.Code, w.Body)
+	}
+	if got := w.Header().Get("Content-Type"); got != "audio/mpeg" {
+		t.Fatalf("content type %q", got)
+	}
+	w = call(s, "HEAD", "/stream", "", nil, "Icy-MetaData", "1")
+	if w.Header().Get("icy-metaint") == "" {
+		t.Fatal("ICY clients should get icy-metaint")
+	}
+
+	ts := httptest.NewServer(s.router)
+	defer ts.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/stream", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /stream: %d", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Content-Type"); got != "audio/mpeg" {
+		t.Fatalf("GET content type %q", got)
+	}
+	buf := make([]byte, 64)
+	n, _ := resp.Body.Read(buf)
+	body := string(buf[:n])
+	if strings.Contains(strings.ToLower(body), "<!doctype") || strings.Contains(body, "<html") {
+		t.Fatalf("GET /stream served the app shell: %q", body)
 	}
 }

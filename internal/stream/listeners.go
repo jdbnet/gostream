@@ -41,15 +41,23 @@ func parseListeners(body io.Reader, mount string) (int, int, error) {
 }
 
 func (e *Engine) fetchListeners() (int, int, error) {
+	count, peak := e.hub.Listeners(), e.hub.Peak()
+	if !e.cfg.Icecast.Enabled {
+		return count, peak, nil
+	}
 	resp, err := e.icecastAdmin("/admin/stats?mount=" + url.QueryEscape(e.cfg.Icecast.Mount))
 	if err != nil {
-		return 0, 0, err
+		return count, peak, nil
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return 0, 0, fmt.Errorf("icecast stats: %s", resp.Status)
+		return count, peak, nil
 	}
-	return parseListeners(io.LimitReader(resp.Body, 1<<20), e.cfg.Icecast.Mount)
+	n, p, err := parseListeners(io.LimitReader(resp.Body, 1<<20), e.cfg.Icecast.Mount)
+	if err != nil {
+		return count, peak, nil
+	}
+	return count + n, max(peak, p), nil
 }
 
 // listenerLoop records the audience: every change, and at least once a minute.
@@ -68,6 +76,12 @@ func (e *Engine) listenerLoop() {
 		if err != nil || !connected {
 			e.listeners = nil
 		} else {
+			if peak < e.listenerPeak {
+				peak = e.listenerPeak
+			}
+			if count > peak {
+				peak = count
+			}
 			e.listeners, e.listenerPeak = &count, peak
 		}
 		changed := (previous == nil) != (e.listeners == nil) || previous != nil && e.listeners != nil && *previous != *e.listeners

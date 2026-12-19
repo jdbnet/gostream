@@ -2,6 +2,8 @@ package api
 
 import (
 	"net/http"
+	goruntime "runtime"
+	"runtime/debug"
 	"sync"
 
 	"github.com/gin-gonic/gin"
@@ -51,6 +53,8 @@ func (s *Server) startLibraryJob(refresh bool) bool {
 			s.scans.progress.Phase = "error"
 			s.scans.progress.Errors = append(s.scans.progress.Errors, err.Error())
 		}
+		goruntime.GC()
+		debug.FreeOSMemory()
 	}()
 	return true
 }

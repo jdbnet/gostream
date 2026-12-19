@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -226,13 +225,9 @@ func prepareFiles(local *LocalBackend, cfg *config.Config, jobs []mediaFile, kno
 	if len(jobs) == 0 {
 		return nil
 	}
-	workers := runtime.NumCPU()
-	if workers > 4 {
-		workers = 4
-	}
-	if workers < 1 {
-		workers = 1
-	}
+	// One worker keeps a single ffmpeg process in memory. Concurrent encodes
+	// push a 128MB container into reclaim or the OOM killer.
+	workers := 1
 	in := make(chan mediaFile)
 	out := make(chan preparedTrack, workers)
 	var wg sync.WaitGroup
@@ -262,7 +257,9 @@ func prepareFiles(local *LocalBackend, cfg *config.Config, jobs []mediaFile, kno
 }
 
 func prepareOne(local *LocalBackend, cfg *config.Config, job mediaFile, existing db.KnownTrack) preparedTrack {
+	defer dropPathCache(job.Path)
 	meta, err := probeFile(job.Path)
+	dropPathCache(job.Path)
 	if err != nil && existing.ID > 0 {
 		return preparedTrack{errText: fmt.Sprintf("%s: %v", job.Key, err)}
 	}
@@ -316,7 +313,7 @@ func (s stubStat) IsDir() bool        { return false }
 func (s stubStat) Sys() any           { return nil }
 
 func normalizeInPlace(local *LocalBackend, job mediaFile) (string, os.FileInfo, error) {
-	tmp, err := os.CreateTemp("", "gostream-norm-*.mp3")
+	tmp, err := os.CreateTemp(filepath.Dir(job.Path), ".gostream-norm-*.mp3")
 	if err != nil {
 		return "", nil, err
 	}
@@ -339,6 +336,8 @@ func normalizeInPlace(local *LocalBackend, job mediaFile) (string, os.FileInfo, 
 		return "", nil, err
 	}
 	stat, err := os.Stat(full)
+	dropWrittenCache(full)
+	dropWrittenCache(tmpName)
 	return full, stat, err
 }
 
@@ -360,6 +359,8 @@ func maybeTranscode(local *LocalBackend, cfg *config.Config, src, key string, me
 		}
 	}
 	_ = transcodeFile(src, dest, cfg.Icecast.Bitrate, cfg.Icecast.SampleRate)
+	dropPathCache(src)
+	dropWrittenCache(dest)
 }
 
 func needsTranscode(meta upload.Metadata, cfg *config.Config) bool {
@@ -397,6 +398,11 @@ func extractArtworkKey(local *LocalBackend, probePath, srcPath string) string {
 	key := fmt.Sprintf("artworks/%d_%s.jpg", time.Now().UnixNano(), filepath.Base(srcPath))
 	if err := local.Upload(key, file, "image/jpeg"); err != nil {
 		return ""
+	}
+	dropPathCache(srcPath)
+	dropWrittenCache(artworkPath)
+	if stored, err := local.resolveKey(key); err == nil {
+		dropWrittenCache(stored)
 	}
 	return key
 }
