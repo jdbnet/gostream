@@ -1,0 +1,69 @@
+<div class="flex flex-wrap items-center gap-2">
+  <p class="text-muted-foreground text-sm">Pin one to keep it on air, or schedule them on the timetable.</p>
+  <div class="ms-auto flex gap-2">
+    <button hlmBtn variant="outline" size="sm" type="button" (click)="create('smart')"><ng-icon name="lucideSparkles" /> New smart playlist</button>
+    <button hlmBtn size="sm" type="button" (click)="create('manual')"><ng-icon name="lucidePlus" /> New playlist</button>
+  </div>
+</div>
+
+@if (playlists(); as list) {
+  <ul class="grid gap-4 @xl/main:grid-cols-2 @4xl/main:grid-cols-3 @6xl/main:grid-cols-4">
+    @for (playlist of list; track playlist.id) {
+      <li class="media-card relative flex flex-col gap-3 rounded-xl p-3">
+        <div class="grid aspect-square grid-cols-2 overflow-hidden rounded-lg">
+          @let covers = tiles(playlist.id);
+          @for (key of covers; track $index) {
+            <app-artwork class="size-full rounded-none" [class.col-span-2]="covers.length === 1" [class.row-span-2]="covers.length === 1" [key]="key" />
+          } @empty {
+            <app-artwork class="col-span-2 row-span-2 size-full rounded-none" />
+          }
+        </div>
+        <div class="flex items-start gap-2">
+          <div class="min-w-0 flex-1">
+            <h2 class="truncate font-medium">
+              <a class="after:absolute after:inset-0 outline-none focus-visible:underline" [routerLink]="['/playlists', playlist.id]">{{ playlist.name }}</a>
+            </h2>
+            <p class="text-muted-foreground text-xs">{{ plural(playlist.track_count, 'track') }} · {{ formatSpan(playlist.total_duration) }}</p>
+          </div>
+          <app-row-menu class="relative" [actions]="menu(playlist)" [label]="playlist.name" />
+        </div>
+        @if (playlist.kind === 'smart' || playlist.is_active || playlist.is_fallback) {
+          <div class="flex flex-wrap gap-1.5">
+            @if (playlist.is_active) {
+              <span hlmBadge><ng-icon name="lucidePin" /> Pinned</span>
+            }
+            @if (playlist.is_fallback) {
+              <span hlmBadge variant="secondary"><ng-icon name="lucideLifeBuoy" /> Fallback</span>
+            }
+            @if (playlist.kind === 'smart') {
+              <span hlmBadge variant="outline"><ng-icon name="lucideSparkles" /> Smart</span>
+            }
+          </div>
+        }
+      </li>
+    } @empty {
+      <li class="col-span-full"><app-empty icon="lucideListMusic" title="No playlists yet" text="A playlist is what goes on air. Make one to get started." /></li>
+    }
+  </ul>
+} @else {
+  <div class="grid gap-4 @xl/main:grid-cols-2 @4xl/main:grid-cols-3 @6xl/main:grid-cols-4">
+    @for (i of [1, 2, 3, 4]; track i) {
+      <hlm-skeleton class="aspect-square rounded-xl" />
+    }
+  </div>
+}
+
+<app-name-dialog
+  [(open)]="createOpen"
+  [title]="createKind() === 'smart' ? 'New smart playlist' : 'New playlist'"
+  [description]="createKind() === 'smart' ? 'It fills itself with every track that matches your rules.' : 'You pick the tracks.'"
+  action="Create"
+  (submitted)="add($event)"
+/>
+<app-name-dialog [(open)]="renameOpen" title="Rename playlist" [value]="renaming()?.name ?? ''" (submitted)="rename($event)" />
+<app-confirm
+  [(open)]="deleteOpen"
+  [title]="'Delete “' + (deleting()?.name ?? '') + '”?'"
+  description="Its timetable blocks go with it. The tracks stay in your library."
+  (confirmed)="remove()"
+/>

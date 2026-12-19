@@ -1,0 +1,254 @@
+<div hlmSidebarWrapper class="bg-sidebar min-h-svh">
+  <hlm-sidebar variant="inset" collapsible="icon">
+    <hlm-sidebar-header>
+      <ul hlmSidebarMenu>
+        <li hlmSidebarMenuItem>
+          <a hlmSidebarMenuButton size="lg" routerLink="/" [tooltip]="session.stationName()">
+            <app-logo class="size-8" />
+            <span class="grid min-w-0 flex-1 text-left leading-tight">
+              <span class="truncate font-semibold">{{ session.stationName() }}</span>
+              <span class="text-muted-foreground truncate text-xs">
+                @if (live.status(); as status) {
+                  {{ status.is_connected ? 'On air' : 'Off air' }}
+                } @else {
+                  Internet radio
+                }
+              </span>
+            </span>
+          </a>
+        </li>
+      </ul>
+    </hlm-sidebar-header>
+
+    <hlm-sidebar-content>
+      @for (group of groups; track group.label) {
+        <hlm-sidebar-group>
+          <div hlmSidebarGroupLabel>{{ group.label }}</div>
+          <div hlmSidebarGroupContent>
+            <ul hlmSidebarMenu>
+              @for (item of group.items; track item.to) {
+                <li hlmSidebarMenuItem>
+                  <a
+                    hlmSidebarMenuButton
+                    [routerLink]="item.to"
+                    routerLinkActive
+                    ariaCurrentWhenActive="page"
+                    [routerLinkActiveOptions]="{ queryParams: 'ignored', paths: item.exact ? 'exact' : 'subset', matrixParams: 'ignored', fragment: 'ignored' }"
+                    #link="routerLinkActive"
+                    [isActive]="link.isActive"
+                    [tooltip]="item.label"
+                  >
+                    <ng-icon [name]="item.icon" aria-hidden="true" />
+                    <span>{{ item.label }}</span>
+                  </a>
+                </li>
+              }
+            </ul>
+          </div>
+        </hlm-sidebar-group>
+      }
+    </hlm-sidebar-content>
+
+    <hlm-sidebar-footer>
+      <ul hlmSidebarMenu>
+        <li hlmSidebarMenuItem>
+          <button
+            hlmSidebarMenuButton
+            size="lg"
+            type="button"
+            class="data-[state=open]:bg-sidebar-accent"
+            [hlmDropdownMenuTrigger]="userMenu"
+            side="right"
+            align="end"
+            [tooltip]="session.user()?.name ?? 'Account'"
+          >
+            <span class="bg-sidebar-accent grid size-8 shrink-0 place-items-center rounded-lg text-xs font-semibold" aria-hidden="true">
+              {{ initials() }}
+            </span>
+            <span class="grid min-w-0 flex-1 text-left leading-tight">
+              <span class="truncate font-medium">{{ session.user()?.name }}</span>
+              <span class="text-muted-foreground truncate text-xs">{{ session.user()?.email }}</span>
+            </span>
+            <ng-icon name="lucideChevronsUpDown" class="text-muted-foreground ms-auto" aria-hidden="true" />
+          </button>
+        </li>
+      </ul>
+    </hlm-sidebar-footer>
+    <button hlmSidebarRail type="button" aria-label="Toggle sidebar"></button>
+  </hlm-sidebar>
+
+  <main hlmSidebarInset class="h-svh overflow-hidden md:h-[calc(100svh-1rem)]">
+    <header class="flex h-12 shrink-0 items-center gap-2 border-b px-4 lg:px-6">
+      <button hlmSidebarTrigger type="button" class="-ms-1" aria-label="Toggle navigation"></button>
+      <hlm-separator orientation="vertical" class="mx-1 h-4! self-center!" />
+      <nav hlmBreadcrumb class="min-w-0">
+        <ol hlmBreadcrumbList class="flex-nowrap">
+          @if (page.detail()) {
+            <li hlmBreadcrumbItem class="hidden md:inline-flex">
+              <a hlmBreadcrumbLink [link]="section().to">{{ section().label }}</a>
+            </li>
+            <li hlmBreadcrumbSeparator class="hidden md:block"></li>
+            <li hlmBreadcrumbItem class="min-w-0">
+              <h1 hlmBreadcrumbPage class="truncate text-base font-medium">{{ page.detail() }}</h1>
+            </li>
+          } @else {
+            <li hlmBreadcrumbItem>
+              <h1 hlmBreadcrumbPage class="text-base font-medium">{{ section().label }}</h1>
+            </li>
+          }
+        </ol>
+      </nav>
+
+      <div class="ms-auto flex items-center gap-2">
+        <button
+          type="button"
+          class="border-input bg-background hover:bg-muted dark:bg-input/30 dark:hover:bg-input/50 text-muted-foreground hidden h-8 w-56 items-center gap-2 rounded-md border px-2.5 text-sm shadow-xs transition-colors md:flex lg:w-64"
+          aria-keyshortcuts="Control+K Meta+K"
+          (click)="openSearch()"
+        >
+          <ng-icon name="lucideSearch" aria-hidden="true" />
+          <span class="flex-1 text-left">Search or jump to…</span>
+          <kbd hlmKbdGroup aria-hidden="true"><kbd hlmKbd>{{ isMac ? '⌘' : 'Ctrl' }}</kbd><kbd hlmKbd>K</kbd></kbd>
+        </button>
+        <button hlmBtn variant="ghost" size="icon-sm" type="button" class="md:hidden" aria-label="Search" (click)="openSearch()">
+          <ng-icon name="lucideSearch" />
+        </button>
+        <button hlmBtn [variant]="player.playing() ? 'secondary' : 'outline'" size="sm" type="button" [disabled]="!live.status()?.listen_url" [attr.aria-pressed]="player.playing()" (click)="listen()">
+          @if (player.loading()) {
+            <hlm-spinner />
+          } @else {
+            <ng-icon [name]="player.playing() ? 'lucideSquare' : 'lucideHeadphones'" />
+          }
+          <span class="max-sm:sr-only">{{ player.playing() ? 'Stop listening' : 'Listen' }}</span>
+        </button>
+        <button
+          hlmBtn
+          variant="ghost"
+          size="icon-sm"
+          type="button"
+          (click)="theme.toggle()"
+          [attr.aria-label]="theme.dark() ? 'Use light theme' : 'Use dark theme'"
+        >
+          <ng-icon [name]="theme.dark() ? 'lucideSun' : 'lucideMoon'" />
+        </button>
+      </div>
+    </header>
+
+    @if (!live.linked()) {
+      <p class="bg-warning/15 border-b px-4 py-1.5 text-center text-sm" role="status">Lost contact with the server. Reconnecting…</p>
+    }
+
+    <ng-scrollbar hlm cdkScrollable class="min-h-0 flex-1 rounded-none">
+      <div class="page-host @container/main p-4 lg:p-6">
+        <router-outlet />
+      </div>
+    </ng-scrollbar>
+  </main>
+</div>
+
+<ng-template #userMenu>
+  <hlm-dropdown-menu class="w-60">
+    <div class="flex items-center gap-2 px-2 py-1.5 text-left text-sm">
+      <span class="bg-muted grid size-8 shrink-0 place-items-center rounded-lg text-xs font-semibold" aria-hidden="true">{{ initials() }}</span>
+      <span class="grid min-w-0 flex-1 leading-tight">
+        <span class="truncate font-medium">{{ session.user()?.name }}</span>
+        <span class="text-muted-foreground truncate text-xs">{{ session.user()?.email }}</span>
+      </span>
+    </div>
+    <hlm-dropdown-menu-separator />
+    <a hlmDropdownMenuItem routerLink="/account">
+      <ng-icon name="lucideCircleUser" aria-hidden="true" />
+      Account
+    </a>
+    <button hlmDropdownMenuItem type="button" (triggered)="theme.toggle()">
+      <ng-icon [name]="theme.dark() ? 'lucideSun' : 'lucideMoon'" aria-hidden="true" />
+      {{ theme.dark() ? 'Light theme' : 'Dark theme' }}
+    </button>
+    <hlm-dropdown-menu-separator />
+    <button hlmDropdownMenuItem type="button" (triggered)="logout()">
+      <ng-icon name="lucideLogOut" aria-hidden="true" />
+      Sign out
+    </button>
+  </hlm-dropdown-menu>
+</ng-template>
+
+<hlm-command-dialog
+  [state]="searchOpen() ? 'open' : 'closed'"
+  (stateChange)="searchOpen.set($event === 'open')"
+  title="Search"
+  description="Jump to a page, run an action, or search tracks"
+  dialogContentClass="w-[min(36rem,calc(100vw-2rem))] sm:max-w-xl"
+>
+  <div hlmCommand [filter]="filter" (searchChange)="search($event)">
+    <hlm-command-input placeholder="Search tracks, pages and actions…" />
+    <hlm-command-list class="max-h-[min(26rem,60vh)]">
+      <p *hlmCommandEmptyState hlmCommandEmpty>{{ searching() ? 'Searching…' : 'No results' }}</p>
+
+      @if (hits().length) {
+        <hlm-command-group>
+          <div hlmCommandGroupLabel>Tracks (Enter plays next)</div>
+          @for (track of hits(); track track.id) {
+            <button hlmCommandItem [value]="hit + 'track ' + track.id" type="button" (selected)="queue(track)">
+              <ng-icon name="lucideListPlus" aria-hidden="true" />
+              <span class="truncate">{{ track.title }}</span>
+              <span class="text-muted-foreground truncate text-xs">{{ track.artist }}</span>
+            </button>
+          }
+          <button hlmCommandItem [value]="hit + 'now ' + hits()[0].id" type="button" (selected)="queue(hits()[0], true)">
+            <ng-icon name="lucideRadio" aria-hidden="true" />
+            <span class="truncate">Play “{{ hits()[0].title }}” now</span>
+          </button>
+        </hlm-command-group>
+        <hlm-command-separator />
+      }
+
+      <hlm-command-group>
+        <div hlmCommandGroupLabel>Actions</div>
+        <button hlmCommandItem value="Skip track next" type="button" (selected)="skip()">
+          <ng-icon name="lucideSkipForward" aria-hidden="true" />
+          Skip current track
+        </button>
+        <button hlmCommandItem value="Listen live stop play stream" type="button" (selected)="listen()">
+          <ng-icon [name]="player.playing() ? 'lucideSquare' : 'lucideHeadphones'" aria-hidden="true" />
+          {{ player.playing() ? 'Stop listening' : 'Listen live' }}
+        </button>
+        <button hlmCommandItem value="New playlist create" type="button" (selected)="go('/playlists', { new: 1 })">
+          <ng-icon name="lucideListMusic" aria-hidden="true" />
+          New playlist
+        </button>
+        <button hlmCommandItem value="Upload music tracks" type="button" (selected)="go('/library', { upload: 1 })">
+          <ng-icon name="lucideMusic" aria-hidden="true" />
+          Upload music
+        </button>
+        <button hlmCommandItem value="Public player page" type="button" (selected)="go('/listen')">
+          <ng-icon name="lucideExternalLink" aria-hidden="true" />
+          Public player page
+        </button>
+        <button hlmCommandItem value="Toggle theme light dark" type="button" (selected)="toggleTheme()">
+          <ng-icon [name]="theme.dark() ? 'lucideSun' : 'lucideMoon'" aria-hidden="true" />
+          {{ theme.dark() ? 'Switch to light theme' : 'Switch to dark theme' }}
+        </button>
+        <button hlmCommandItem value="Sign out log out" type="button" (selected)="logout()">
+          <ng-icon name="lucideLogOut" aria-hidden="true" />
+          Sign out
+        </button>
+      </hlm-command-group>
+
+      <hlm-command-separator />
+
+      <hlm-command-group>
+        <div hlmCommandGroupLabel>Pages</div>
+        @for (item of nav; track item.to) {
+          <button hlmCommandItem [value]="'Go to ' + item.label" type="button" (selected)="go(item.to)">
+            <ng-icon [name]="item.icon" aria-hidden="true" />
+            {{ item.label }}
+          </button>
+        }
+        <button hlmCommandItem value="Go to Account" type="button" (selected)="go('/account')">
+          <ng-icon name="lucideCircleUser" aria-hidden="true" />
+          Account
+        </button>
+      </hlm-command-group>
+    </hlm-command-list>
+  </div>
+</hlm-command-dialog>

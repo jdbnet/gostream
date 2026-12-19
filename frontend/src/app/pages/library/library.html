@@ -1,0 +1,185 @@
+<div class="flex flex-wrap items-center gap-2">
+  <div hlmTabs [tab]="mode()" (tabActivated)="setView($event)">
+    <div hlmTabsList aria-label="Library views">
+      <button hlmTabsTrigger="tracks">Tracks</button>
+      <button hlmTabsTrigger="artists">Artists</button>
+      <button hlmTabsTrigger="albums">Albums</button>
+      <button hlmTabsTrigger="genres">Genres</button>
+      <button hlmTabsTrigger="health">Health</button>
+    </div>
+  </div>
+  <p class="text-muted-foreground text-sm" role="status">{{ countText() }}</p>
+  <div class="ms-auto flex flex-wrap items-center gap-2">
+    @if (mode() === 'tracks' && filtered() && total() > 0) {
+      <button hlmBtn variant="outline" size="sm" type="button" (click)="addSelected(true)"><ng-icon name="lucideListPlus" /> Add all to playlist</button>
+    }
+    <button hlmBtn size="sm" type="button" [attr.aria-expanded]="showUpload()" (click)="showUpload.set(!showUpload())"><ng-icon name="lucideUpload" /> Upload</button>
+  </div>
+</div>
+
+@if (showUpload()) {
+  <app-uploader endpoint="/api/tracks" label="Upload music" (uploaded)="reload()" />
+}
+
+@if (mode() !== 'health') {
+  <div class="flex flex-wrap items-center gap-2">
+    <app-search #searchBox [(value)]="q" [placeholder]="'Search ' + mode()" />
+    @if (mode() === 'tracks') {
+      <button hlmBtn variant="outline" size="sm" type="button" [attr.aria-expanded]="showFilters()" (click)="showFilters.set(!showFilters())">
+        <ng-icon name="lucideSlidersHorizontal" /> Filters
+      </button>
+      @for (chip of chips(); track chip.key) {
+        <span hlmBadge variant="secondary" class="gap-1">
+          {{ chip.label }}
+          <button type="button" class="-me-1 grid size-4 place-items-center rounded-sm" [attr.aria-label]="'Remove filter ' + chip.label" (click)="clearChip(chip.key)">
+            <ng-icon name="lucideX" />
+          </button>
+        </span>
+      }
+    }
+  </div>
+}
+
+@if (mode() === 'tracks') {
+  @if (showFilters()) {
+    <div class="bg-muted/30 grid gap-3 rounded-lg border p-3 @xl/main:grid-cols-3">
+      <fieldset class="grid grid-cols-2 gap-2">
+        <legend class="mb-1 text-sm font-medium">Year</legend>
+        <input hlmInput type="number" aria-label="Year from" placeholder="From" [value]="filters().yearMin" (input)="setFilter('yearMin', $any($event.target).value)" />
+        <input hlmInput type="number" aria-label="Year to" placeholder="To" [value]="filters().yearMax" (input)="setFilter('yearMax', $any($event.target).value)" />
+      </fieldset>
+      <fieldset class="grid grid-cols-2 gap-2">
+        <legend class="mb-1 text-sm font-medium">Length in seconds</legend>
+        <input hlmInput type="number" min="0" aria-label="Shortest length in seconds" placeholder="Min" [value]="filters().durationMin" (input)="setFilter('durationMin', $any($event.target).value)" />
+        <input hlmInput type="number" min="0" aria-label="Longest length in seconds" placeholder="Max" [value]="filters().durationMax" (input)="setFilter('durationMax', $any($event.target).value)" />
+      </fieldset>
+      <fieldset class="grid grid-cols-2 gap-2">
+        <legend class="mb-1 text-sm font-medium">Date added</legend>
+        <input hlmInput type="date" aria-label="Added from" [value]="filters().addedFrom" (change)="setFilter('addedFrom', $any($event.target).value)" />
+        <input hlmInput type="date" aria-label="Added to" [value]="filters().addedTo" (change)="setFilter('addedTo', $any($event.target).value)" />
+      </fieldset>
+    </div>
+  }
+
+  @if (selectedCount() > 0) {
+    <div class="bg-muted/50 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2" role="toolbar" aria-label="Selected tracks">
+      <span class="text-sm font-medium" role="status">{{ plural(selectedCount(), 'track') }} selected</span>
+      @if (!allMatching() && total() > selectedCount()) {
+        <button hlmBtn variant="link" size="sm" type="button" (click)="allMatching.set(true)">Select all {{ total() }} matching</button>
+      }
+      <div class="ms-auto flex flex-wrap gap-2">
+        @if (!allMatching() && selectedCount() <= 20) {
+          <button hlmBtn variant="outline" size="sm" type="button" (click)="playNext()"><ng-icon name="lucideListStart" /> Play next</button>
+        }
+        <button hlmBtn variant="outline" size="sm" type="button" (click)="addSelected()"><ng-icon name="lucideListPlus" /> Add to playlist</button>
+        <button hlmBtn variant="outline" size="sm" type="button" (click)="editSelected()"><ng-icon name="lucidePencil" /> Edit tags</button>
+        <button hlmBtn variant="outline" size="sm" type="button" class="text-destructive" (click)="deleteSelected()"><ng-icon name="lucideTrash2" /> Delete</button>
+        <button hlmBtn variant="ghost" size="icon-sm" type="button" aria-label="Clear selection" (click)="clearSelection()"><ng-icon name="lucideX" /></button>
+      </div>
+    </div>
+  }
+
+  <div class="overflow-hidden rounded-lg border" role="grid" aria-label="Tracks" aria-multiselectable="true" [attr.aria-rowcount]="total()">
+    <div class="lib-row bg-muted/50 text-muted-foreground h-10 border-b text-sm font-medium" role="row">
+      <span role="columnheader"><span class="sr-only">Artwork</span></span>
+      @for (column of columns; track column.key) {
+        <span role="columnheader" [class]="column.className" [attr.aria-sort]="sort() === column.key ? (dir() === 'asc' ? 'ascending' : 'descending') : null">
+          <button type="button" class="hover:text-foreground inline-flex items-center gap-1" (click)="toggleSort(column.key)">
+            {{ column.label }}
+            @if (sort() === column.key) {
+              <ng-icon [name]="dir() === 'asc' ? 'lucideArrowUp' : 'lucideArrowDown'" />
+            }
+          </button>
+        </span>
+      }
+    </div>
+    <cdk-virtual-scroll-viewport itemSize="52" minBufferPx="520" maxBufferPx="1040" class="h-[max(20rem,calc(100svh-18rem))] w-full" (scrolledIndexChange)="onScrolledIndex($event)">
+      <div
+        *cdkVirtualFor="let track of tracks(); let i = index; trackBy: trackBy"
+        class="lib-row media-row h-13 cursor-pointer border-b text-sm outline-none select-none"
+        role="row"
+        tabindex="-1"
+        [class.is-cursor]="cursor() === i"
+        [class.is-selected]="isSelected(track.id)"
+        [attr.aria-selected]="isSelected(track.id)"
+        [attr.aria-rowindex]="i + 1"
+        (click)="onRow(i, $event)"
+      >
+        <span role="gridcell"><app-artwork class="size-9" [key]="track.artwork_s3_key" /></span>
+        <span role="gridcell" class="min-w-0">
+          <button type="button" class="block max-w-full truncate text-start font-medium outline-none focus-visible:underline">{{ track.title }}</button>
+          <span class="text-muted-foreground block truncate text-xs @2xl/main:hidden">{{ track.artist }}</span>
+        </span>
+        <span role="gridcell" class="hidden truncate @2xl/main:block">{{ track.artist }}</span>
+        <span role="gridcell" class="text-muted-foreground hidden truncate @4xl/main:block">{{ track.album }}</span>
+        <span role="gridcell" class="text-muted-foreground hidden truncate @6xl/main:block">{{ track.genre }}</span>
+        <span role="gridcell" class="text-muted-foreground hidden text-end tabular-nums @3xl/main:block">{{ track.year || '' }}</span>
+        <span role="gridcell" class="text-muted-foreground text-end font-mono text-xs tabular-nums">{{ formatDuration(track.duration_seconds) }}</span>
+      </div>
+    </cdk-virtual-scroll-viewport>
+  </div>
+  @if (!loading() && !tracks().length) {
+    <app-empty icon="lucideInbox" [title]="filtered() ? 'No tracks match' : 'Your library is empty'" [text]="filtered() ? 'Try fewer filters.' : 'Upload some music, or scan your storage folder from Settings.'" />
+  }
+  <p class="text-muted-foreground hidden text-xs md:block">
+    Click a track to edit it. Ctrl-click or Shift-click selects several. Arrows move, Space selects, Ctrl A selects everything, / searches.
+  </p>
+} @else if (mode() === 'artists' || mode() === 'genres') {
+  <ul class="grid gap-2 @xl/main:grid-cols-2 @4xl/main:grid-cols-3 @6xl/main:grid-cols-4">
+    @for (row of mode() === 'artists' ? artists() : genres(); track row.name) {
+      <li>
+        <button type="button" class="media-card flex w-full items-center justify-between gap-3 rounded-lg px-4 py-3 text-start" (click)="browse(mode() === 'artists' ? { artist: row.name } : { genre: row.name })">
+          <span class="truncate font-medium">{{ row.name }}</span>
+          <span hlmBadge variant="secondary" class="tabular-nums">{{ row.track_count }}</span>
+        </button>
+      </li>
+    }
+  </ul>
+} @else if (mode() === 'albums') {
+  <ul class="grid grid-cols-2 gap-4 @2xl/main:grid-cols-4 @5xl/main:grid-cols-6">
+    @for (row of albums(); track row.album + '\u0000' + row.album_artist) {
+      <li>
+        <button type="button" class="group grid w-full gap-1.5 text-start" (click)="browse({ album: row.album })">
+          <app-artwork class="aspect-square w-full rounded-lg transition-opacity group-hover:opacity-85" [key]="row.artwork_s3_key" />
+          <span class="truncate text-sm font-medium">{{ row.album }}</span>
+          <span class="text-muted-foreground truncate text-xs">{{ row.album_artist }}{{ row.year ? ' · ' + row.year : '' }} · {{ plural(row.track_count, 'track') }}</span>
+        </button>
+      </li>
+    }
+  </ul>
+} @else {
+  @if (health(); as health) {
+    <div class="grid gap-4 @xl/main:grid-cols-2 @5xl/main:grid-cols-4">
+      @for (item of issues; track item.key) {
+        <button type="button" hlmCard class="hover:bg-muted/50 gap-2 py-5 text-start" [disabled]="!health[item.key]" (click)="browse({ issue: item.key })">
+          <span hlmCardHeader>
+            <span hlmCardDescription>{{ item.label }}</span>
+            <span hlmCardTitle class="text-3xl tabular-nums">{{ health[item.key] ?? 0 }}</span>
+          </span>
+          <span hlmCardContent class="text-muted-foreground text-sm">{{ item.text }}</span>
+        </button>
+      }
+    </div>
+  }
+}
+
+@if (mode() !== 'tracks' && mode() !== 'health') {
+  @if (!loading() && total() === 0) {
+    <app-empty title="Nothing here" text="Tracks need tags before they can be grouped." />
+  } @else if ((mode() === 'artists' ? artists() : mode() === 'albums' ? albums() : genres()).length < total()) {
+    <button hlmBtn variant="outline" class="self-center" type="button" [disabled]="loading()" (click)="loadMore()">Show more</button>
+  }
+}
+@if (loading()) {
+  <div class="flex justify-center py-2"><hlm-spinner class="text-xl" /></div>
+}
+
+<app-track-editor [(open)]="editorOpen" [track]="editing()" (saved)="onSaved($event)" (deleted)="onDeleted($event)" />
+<app-add-to-playlist [(open)]="addOpen" [selection]="actionSelection()" [count]="actionCount()" />
+<app-bulk-edit [(open)]="bulkOpen" [selection]="actionSelection()" [count]="actionCount()" (saved)="reload()" />
+<app-confirm
+  [(open)]="deleteOpen"
+  [title]="'Delete ' + plural(actionCount(), 'track') + '?'"
+  description="The tracks and their audio files will be removed. This cannot be undone."
+  (confirmed)="confirmDelete()"
+/>

@@ -32,7 +32,7 @@ func (s *Server) handleGetTracks(c *gin.Context) {
 	offset := (page - 1) * limit
 	searchQuery := c.Query("q")
 
-	tracks, total, err := s.database.GetTracks(searchQuery, offset, limit)
+	tracks, total, err := s.db().GetTracks(searchQuery, offset, limit)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -77,7 +77,7 @@ func (s *Server) handleUploadTrack(c *gin.Context) {
 		}
 	}
 
-	t, err := storage.ProcessTrack(s.database, s.store, inPath, opts)
+	t, err := storage.ProcessTrack(s.db(), s.files(), inPath, opts)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -88,7 +88,7 @@ func (s *Server) handleUploadTrack(c *gin.Context) {
 
 func (s *Server) handleUpdateTrack(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
-	track, err := s.database.GetTrack(id)
+	track, err := s.db().GetTrack(id)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "track not found"})
 		return
@@ -121,16 +121,17 @@ func (s *Server) handleUpdateTrack(c *gin.Context) {
 	track.Year = req.Year
 	track.TrackNumber = req.TrackNumber
 	track.DiscNumber = req.DiscNumber
-	if err := s.database.UpdateTrackMetadata(track); err != nil {
+	if err := s.db().UpdateTrackMetadata(track); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	s.engine().UpdateTrack(*track)
 	c.JSON(http.StatusOK, track)
 }
 
 func (s *Server) handleReplaceArtwork(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
-	track, err := s.database.GetTrack(id)
+	track, err := s.db().GetTrack(id)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "track not found"})
 		return
@@ -153,39 +154,38 @@ func (s *Server) handleReplaceArtwork(c *gin.Context) {
 		ext = ".jpg"
 	}
 	key := fmt.Sprintf("artworks/%d_%d%s", id, time.Now().UnixNano(), ext)
-	if err := s.store.Upload(key, file, artworkContentType(key)); err != nil {
+	if err := s.files().Upload(key, file, artworkContentType(key)); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	previous := track.ArtworkS3Key
 	track.ArtworkS3Key = key
-	if err := s.database.UpdateTrackMetadata(track); err != nil {
-		_ = s.store.Delete(key)
+	if err := s.db().UpdateTrackMetadata(track); err != nil {
+		_ = s.files().Delete(key)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	if previous != "" && previous != key {
-		_ = s.store.Delete(previous)
+		_ = s.files().Delete(previous)
 	}
+	s.engine().UpdateTrack(*track)
 	c.JSON(http.StatusOK, track)
 }
 
 func (s *Server) handleDeleteTrack(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
-	t, err := s.database.GetTrack(id)
+	t, err := s.db().GetTrack(id)
 	if err == nil {
-		_ = s.store.Delete(t.S3Key)
-		_ = s.database.DeleteTrack(id)
-		if s.engine != nil {
-			s.engine.ForgetTracks([]int{id})
-		}
+		_ = s.files().Delete(t.S3Key)
+		_ = s.db().DeleteTrack(id)
+		s.engine().ForgetTracks([]int{id})
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
 // Jingles
 func (s *Server) handleGetJingles(c *gin.Context) {
-	jingles, err := s.database.GetJingles()
+	jingles, err := s.db().GetJingles()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -219,23 +219,29 @@ func (s *Server) handleUploadJingle(c *gin.Context) {
 		return
 	}
 
-	j, err := storage.ProcessJingle(s.database, s.store, inPath, "", name)
+	j, err := storage.ProcessJingle(s.db(), s.files(), inPath, "", name)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
+	if group, _ := strconv.Atoi(c.PostForm("group_id")); group > 0 {
+		if err := s.db().SetJingleGroup(j.ID, group); err == nil {
+			j.GroupID = group
+		}
+	}
+	s.engine().Refresh()
 	c.JSON(http.StatusOK, j)
 }
 
 func (s *Server) handleStreamJingle(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
-	j, err := s.database.GetJingle(id)
+	j, err := s.db().GetJingle(id)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "jingle not found"})
 		return
 	}
-	reader, err := s.store.GetStream(j.S3Key)
+	reader, err := s.files().GetStream(j.S3Key)
 	if err != nil {
 		c.Status(http.StatusNotFound)
 		return
@@ -246,10 +252,11 @@ func (s *Server) handleStreamJingle(c *gin.Context) {
 
 func (s *Server) handleDeleteJingle(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
-	j, err := s.database.GetJingle(id)
+	j, err := s.db().GetJingle(id)
 	if err == nil {
-		_ = s.store.Delete(j.S3Key)
-		_ = s.database.DeleteJingle(id)
+		_ = s.files().Delete(j.S3Key)
+		_ = s.db().DeleteJingle(id)
+		s.engine().ForgetJingle(id)
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
@@ -258,23 +265,37 @@ func (s *Server) handleUpdateJingle(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
 
 	var req struct {
-		Name string `json:"name"`
+		Name    *string `json:"name"`
+		GroupID *int    `json:"group_id"`
 	}
 	if err := c.BindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
-	if err := s.database.UpdateJingle(id, req.Name); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
+			return
+		}
+		if err := s.db().UpdateJingle(id, name); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+	}
+	if req.GroupID != nil {
+		if err := s.db().SetJingleGroup(id, *req.GroupID); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		s.engine().Refresh()
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
 // Playlists
 func (s *Server) handleGetPlaylists(c *gin.Context) {
-	playlists, err := s.database.GetPlaylists()
+	playlists, err := s.db().GetPlaylists()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -286,7 +307,7 @@ func (s *Server) handleGetPlaylists(c *gin.Context) {
 	}
 	out := make([]playlistResponse, 0, len(playlists))
 	for _, playlist := range playlists {
-		count, duration, _ := s.database.PlaylistTotals(&playlist)
+		count, duration, _ := s.db().PlaylistTotals(&playlist)
 		out = append(out, playlistResponse{Playlist: playlist, TrackCount: count, TotalDuration: duration})
 	}
 	c.JSON(http.StatusOK, out)
@@ -306,7 +327,7 @@ func (s *Server) handleCreatePlaylist(c *gin.Context) {
 		return
 	}
 
-	p, err := s.database.CreatePlaylist(req.Name)
+	p, err := s.db().CreatePlaylist(req.Name)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -327,7 +348,7 @@ func (s *Server) handleCreatePlaylist(c *gin.Context) {
 		if req.TrackRepeatHours > 0 {
 			p.TrackRepeatHours = req.TrackRepeatHours
 		}
-		if err := s.database.SavePlaylist(p); err != nil {
+		if err := s.db().SavePlaylist(p); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
@@ -345,6 +366,9 @@ func (s *Server) handleUpdatePlaylist(c *gin.Context) {
 		PlaybackMode     *string `json:"playback_mode"`
 		ArtistSeparation *int    `json:"artist_separation"`
 		TrackRepeatHours *int    `json:"track_repeat_hours"`
+		JingleGroupID    *int    `json:"jingle_group_id"`
+		JingleInterval   *int    `json:"jingle_interval"`
+		IsFallback       *bool   `json:"is_fallback"`
 	}
 	if err := c.BindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -352,15 +376,29 @@ func (s *Server) handleUpdatePlaylist(c *gin.Context) {
 	}
 
 	if req.IsActive != nil {
+		target := 0
 		if *req.IsActive {
-			s.database.SetActivePlaylist(id)
-		} else {
-			s.database.SetActivePlaylist(0)
+			target = id
 		}
-		s.engine.Reload()
+		if err := s.db().SetActivePlaylist(target); err != nil {
+			serverError(c, err)
+			return
+		}
+		s.engine().Refresh()
 	}
-	if req.Name != nil || req.Kind != nil || req.Rules != nil || req.PlaybackMode != nil || req.ArtistSeparation != nil || req.TrackRepeatHours != nil {
-		playlist, err := s.database.GetPlaylist(id)
+	if req.IsFallback != nil {
+		target := 0
+		if *req.IsFallback {
+			target = id
+		}
+		if err := s.db().SetFallbackPlaylist(target); err != nil {
+			serverError(c, err)
+			return
+		}
+		s.engine().Refresh()
+	}
+	if req.Name != nil || req.Kind != nil || req.Rules != nil || req.PlaybackMode != nil || req.ArtistSeparation != nil || req.TrackRepeatHours != nil || req.JingleGroupID != nil || req.JingleInterval != nil {
+		playlist, err := s.db().GetPlaylist(id)
 		if err != nil {
 			c.JSON(http.StatusNotFound, gin.H{"error": "playlist not found"})
 			return
@@ -383,18 +421,28 @@ func (s *Server) handleUpdatePlaylist(c *gin.Context) {
 		if req.TrackRepeatHours != nil {
 			playlist.TrackRepeatHours = *req.TrackRepeatHours
 		}
-		if err := s.database.SavePlaylist(playlist); err != nil {
+		if req.JingleGroupID != nil {
+			playlist.JingleGroupID = *req.JingleGroupID
+		}
+		if req.JingleInterval != nil {
+			playlist.JingleInterval = *req.JingleInterval
+		}
+		if err := s.db().SavePlaylist(playlist); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
-		s.engine.Reload()
+		s.engine().Refresh()
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
 func (s *Server) handleDeletePlaylist(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
-	s.database.DeletePlaylist(id)
+	if err := s.db().DeletePlaylist(id); err != nil {
+		serverError(c, err)
+		return
+	}
+	s.engine().Refresh()
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
@@ -408,7 +456,7 @@ func (s *Server) handleGetPlaylistTracks(c *gin.Context) {
 	if limit > 500 {
 		limit = 500
 	}
-	page, err := s.database.ListPlaylistPage(id, c.Query("q"), offset, limit)
+	page, err := s.db().ListPlaylistPage(id, c.Query("q"), offset, limit)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -431,37 +479,30 @@ func (s *Server) handleAddPlaylistTrack(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	err := s.database.AddTrackToPlaylist(playlistID, req.TrackID, req.Position)
+	err := s.db().AddTrackToPlaylist(playlistID, req.TrackID, req.Position)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	s.engine().Flush(playlistID)
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
 func (s *Server) handleRemovePlaylistTrack(c *gin.Context) {
 	playlistID, _ := strconv.Atoi(c.Param("id"))
 	trackID, _ := strconv.Atoi(c.Param("trackId"))
-	err := s.database.RemoveTrackFromPlaylist(playlistID, trackID)
+	err := s.db().RemoveTrackFromPlaylist(playlistID, trackID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	s.engine().Flush(playlistID)
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
-}
-
-func (s *Server) handleGetHistory(c *gin.Context) {
-	history, err := s.database.GetRecentHistory(10)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, history)
 }
 
 // Timetable
 func (s *Server) handleGetTimetables(c *gin.Context) {
-	rows, err := s.database.GetTimetables()
+	rows, err := s.db().GetTimetables()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -471,8 +512,9 @@ func (s *Server) handleGetTimetables(c *gin.Context) {
 
 func (s *Server) handleCreateTimetable(c *gin.Context) {
 	var req struct {
-		Name string `json:"name"`
-		Copy bool   `json:"copy"`
+		Name     string `json:"name"`
+		Copy     bool   `json:"copy"`
+		CopyFrom int    `json:"copy_from"`
 	}
 	if err := c.BindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -483,7 +525,12 @@ func (s *Server) handleCreateTimetable(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
 		return
 	}
-	row, err := s.database.CreateTimetable(name, req.Copy)
+	if req.Copy && req.CopyFrom == 0 {
+		if active, err := s.db().ActiveTimetable(); err == nil {
+			req.CopyFrom = active.ID
+		}
+	}
+	row, err := s.db().CreateTimetable(name, req.CopyFrom)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -505,7 +552,7 @@ func (s *Server) handleRenameTimetable(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
 		return
 	}
-	if err := s.database.RenameTimetable(id, name); err != nil {
+	if err := s.db().RenameTimetable(id, name); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -514,19 +561,17 @@ func (s *Server) handleRenameTimetable(c *gin.Context) {
 
 func (s *Server) handleActivateTimetable(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
-	if err := s.database.ActivateTimetable(id); err != nil {
+	if err := s.db().ActivateTimetable(id); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if s.engine != nil {
-		s.engine.CheckTimetable()
-	}
+	s.engine().Refresh()
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
 func (s *Server) handleDeleteTimetableSchedule(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
-	if err := s.database.DeleteTimetable(id); err != nil {
+	if err := s.db().DeleteTimetable(id); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -534,7 +579,7 @@ func (s *Server) handleDeleteTimetableSchedule(c *gin.Context) {
 }
 
 func (s *Server) handleGetTimetable(c *gin.Context) {
-	entries, err := s.database.GetTimetable()
+	entries, err := s.db().GetTimetable()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -548,43 +593,37 @@ func (s *Server) handleSaveTimetable(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if err := s.database.SaveTimetableEntry(&entry); err != nil {
+	if err := s.db().SaveTimetableEntry(&entry); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
-	s.engine.CheckTimetable()
+	s.engine().Refresh()
 
 	c.JSON(http.StatusOK, entry)
 }
 
 func (s *Server) handleDeleteTimetable(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
-	if err := s.database.DeleteTimetableEntry(id); err != nil {
+	if err := s.db().DeleteTimetableEntry(id); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
-	s.engine.CheckTimetable()
+	s.engine().Refresh()
 
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
-func (s *Server) handleGetConfig(c *gin.Context) {
-	safeCfg := *s.cfg
-	if safeCfg.Database.Password != "" {
-		safeCfg.Database.Password = "********"
-	}
-	if safeCfg.Storage.S3.SecretKey != "" {
-		safeCfg.Storage.S3.SecretKey = "********"
-	}
-	if safeCfg.Icecast.Password != "" && safeCfg.Icecast.Password != "hackme" {
-		safeCfg.Icecast.Password = "********"
-	}
-	if safeCfg.Icecast.AdminPassword != "" && safeCfg.Icecast.AdminPassword != "admin" {
-		safeCfg.Icecast.AdminPassword = "********"
-	}
+const mask = "********"
 
+func (s *Server) handleGetConfig(c *gin.Context) {
+	safeCfg := *s.config()
+	for _, secret := range []*string{&safeCfg.Database.Password, &safeCfg.Storage.S3.SecretKey, &safeCfg.Icecast.Password, &safeCfg.Icecast.AdminPassword, &safeCfg.SSO.ClientSecret} {
+		if *secret != "" {
+			*secret = mask
+		}
+	}
 	c.JSON(http.StatusOK, safeCfg)
 }
 
@@ -595,92 +634,62 @@ func (s *Server) handleSaveConfig(c *gin.Context) {
 		return
 	}
 
-	if req.Database.Password == "********" {
-		req.Database.Password = s.cfg.Database.Password
+	current := s.config()
+	for _, secret := range []struct{ dst, keep *string }{
+		{&req.Database.Password, &current.Database.Password},
+		{&req.Storage.S3.SecretKey, &current.Storage.S3.SecretKey},
+		{&req.Icecast.Password, &current.Icecast.Password},
+		{&req.Icecast.AdminPassword, &current.Icecast.AdminPassword},
+		{&req.SSO.ClientSecret, &current.SSO.ClientSecret},
+	} {
+		if *secret.dst == mask {
+			*secret.dst = *secret.keep
+		}
 	}
-	if req.Storage.S3.SecretKey == "********" {
-		req.Storage.S3.SecretKey = s.cfg.Storage.S3.SecretKey
-	}
-	if req.Icecast.Password == "********" {
-		req.Icecast.Password = s.cfg.Icecast.Password
-	}
-	if req.Icecast.AdminPassword == "********" {
-		req.Icecast.AdminPassword = s.cfg.Icecast.AdminPassword
-	}
-
 	req.Normalize()
 
 	if err := config.Save(&req); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-
-	*s.cfg = req
-
-	if err := config.ApplyTimezone(s.cfg); err != nil {
+	if err := config.ApplyTimezone(&req); err != nil {
 		fmt.Printf("Timezone update failed: %v\n", err)
-	} else {
-		fmt.Printf("Timezone set to %s\n", s.cfg.EffectiveTimezone())
 	}
-
-	if newDB, err := db.Connect(s.cfg); err == nil {
-		if s.database != nil {
-			s.database.Close()
-		}
-		s.database = newDB
-		fmt.Println("Database reconnected successfully")
-	} else {
-		fmt.Printf("Database reconnection failed: %v\n", err)
-	}
-
-	if newStore, err := storage.New(s.cfg); err == nil {
-		s.store = newStore
-		fmt.Println("Storage reconnected successfully")
-		if local, ok := newStore.(*storage.LocalBackend); ok && !local.Writable() {
-			fmt.Printf("Warning: tracks path %s is read-only; uploads are disabled\n", local.TracksPath())
-		}
-	} else {
-		fmt.Printf("Storage reconnection failed: %v\n", err)
-	}
-
-	if s.database != nil && s.store != nil {
-		if s.engine != nil {
-			s.engine.Stop()
-		}
-		s.engine = stream.NewEngine(s.cfg, s.database, s.store)
-		s.engine.Start()
-		fmt.Printf("Stream engine restarted successfully\n")
-	}
-
-	c.JSON(http.StatusOK, gin.H{"status": "saved and applied successfully"})
+	problems := s.apply(&req)
+	c.JSON(http.StatusOK, gin.H{"status": "saved and applied successfully", "problems": problems})
 }
 
 func (s *Server) handleRequestTrack(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("id"))
-	track, err := s.database.GetTrack(id)
+	track, err := s.db().GetTrack(id)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "track not found"})
 		return
 	}
 
-	s.engine.RequestTrack(*track)
+	if _, err := s.engine().QueueTrack(*track, stream.SourceRequest); err != nil {
+		queueError(c, err)
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{"status": "track requested"})
 }
 
 func (s *Server) handleGetArtwork(c *gin.Context) {
 	key := c.Query("key")
-	if key == "" {
+	// Only artwork: this endpoint is open, and storage also holds the audio.
+	if !strings.HasPrefix(key, "artworks/") {
 		c.Status(http.StatusBadRequest)
 		return
 	}
 
-	reader, err := s.store.GetStream(key)
+	reader, err := s.files().GetStream(key)
 	if err != nil {
 		c.Status(http.StatusNotFound)
 		return
 	}
 	defer reader.Close()
 
+	c.Writer.Header().Del("Cache-Control")
 	c.DataFromReader(http.StatusOK, -1, artworkContentType(key), reader, map[string]string{
 		"Cache-Control": "public, max-age=31536000",
 	})

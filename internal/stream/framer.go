@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"time"
 )
 
 // MP3FrameHeader defines a parsed MP3 frame header
@@ -14,6 +15,21 @@ type MP3FrameHeader struct {
 	Sampling    int
 	Padding     bool
 	FrameLength int
+}
+
+// Duration is how long the frame plays for.
+func (h MP3FrameHeader) Duration() time.Duration {
+	if h.Sampling <= 0 {
+		return 0
+	}
+	samples := 1152
+	switch {
+	case h.Layer == 1:
+		samples = 384
+	case h.Layer == 3 && h.Version != 1:
+		samples = 576
+	}
+	return time.Duration(samples) * time.Second / time.Duration(h.Sampling)
 }
 
 var (

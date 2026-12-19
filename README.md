@@ -1,6 +1,156 @@
 # GoStream
 
-GoStream is a self-contained internet radio streaming server written in Go. It streams MP3 audio directly to Icecast with near-zero CPU overhead, using SQLite or MariaDB for metadata and local filesystem or S3-compatible storage for audio files.
+GoStream is a self-contained internet radio server written in Go. It streams MP3 audio to Icecast with near-zero CPU overhead, keeps the library in SQLite or MariaDB, and serves an embedded Angular interface for running the station.
+
+<p align="center">
+  <img src="img/now-playing.png" alt="GoStream now playing dashboard with Cruel Summer on air" width="920" height="575" fetchpriority="high">
+</p>
+
+<p align="center">
+  <strong>Library, playlists, jingles, and a weekly timetable, streaming around the clock.</strong>
+</p>
+
+## Gallery
+
+The shots below are from a live station: current pop tracks, extracted cover art, a full-week timetable, and listeners on the Icecast mount.
+
+### On air
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/now-playing.png" alt="Now playing dashboard in dark theme" width="720" height="450" loading="lazy">
+        <figcaption><strong>Now playing.</strong> Artwork, progress, skip, listener chart, queue, and recently played.</figcaption>
+      </figure>
+    </td>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/command-palette.png" alt="Command palette searching for Dua Lipa tracks" width="720" height="450" loading="lazy">
+        <figcaption><strong>Command palette.</strong> Ctrl+K jumps to a page, runs an action, or finds a track.</figcaption>
+      </figure>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/history.png" alt="History play log of recent tracks and jingles" width="720" height="450" loading="lazy">
+        <figcaption><strong>Play log.</strong> Search, filter, and export what went out on air.</figcaption>
+      </figure>
+    </td>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/history-reports.png" alt="History reports with plays per day and top tracks" width="720" height="450" loading="lazy">
+        <figcaption><strong>Reports.</strong> Plays per day, top tracks, and top artists.</figcaption>
+      </figure>
+    </td>
+  </tr>
+</table>
+
+### Library and playlists
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/library.png" alt="Track library with cover art, artist, album, and year" width="720" height="450" loading="lazy">
+        <figcaption><strong>Tracks.</strong> Search, filter, and browse a virtualised library.</figcaption>
+      </figure>
+    </td>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/albums.png" alt="Album grid with extracted cover artwork" width="720" height="450" loading="lazy">
+        <figcaption><strong>Albums.</strong> Cover art pulled from the files during scan.</figcaption>
+      </figure>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/playlists.png" alt="Playlist cards for Chart Hits, Late Night, and Dancefloor" width="720" height="450" loading="lazy">
+        <figcaption><strong>Playlists.</strong> Manual lists, smart rules, and mosaic artwork.</figcaption>
+      </figure>
+    </td>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/playlist-detail.png" alt="Chart Hits playlist with weighted rotation settings" width="720" height="450" loading="lazy">
+        <figcaption><strong>Chart Hits.</strong> Weighted rotation, artist separation, and jingle spacing.</figcaption>
+      </figure>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/jingles.png" alt="Jingle library with Station IDs group" width="720" height="450" loading="lazy">
+        <figcaption><strong>Jingles.</strong> Station IDs, groups, and top-of-hour playback.</figcaption>
+      </figure>
+    </td>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/timetable.png" alt="Weekly timetable with Late Night, Chart Hits, and Dancefloor blocks" width="720" height="450" loading="lazy">
+        <figcaption><strong>Timetable.</strong> Drag blocks across the week. The live schedule follows the clock.</figcaption>
+      </figure>
+    </td>
+  </tr>
+</table>
+
+### Listen, sign in, and settings
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/listen.png" alt="Public listen page with Cruel Summer artwork" width="720" height="450" loading="lazy">
+        <figcaption><strong>Public player.</strong> Anyone can open <code>/listen</code>, hear the stream, and request a song.</figcaption>
+      </figure>
+    </td>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/login.png" alt="GoStream sign-in page" width="720" height="450" loading="lazy">
+        <figcaption><strong>Sign in.</strong> Station control stays behind an account.</figcaption>
+      </figure>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/settings.png" alt="Station settings for timezone, public player, and song requests" width="720" height="450" loading="lazy">
+        <figcaption><strong>Station settings.</strong> Time zone, public player, requests, and station name.</figcaption>
+      </figure>
+    </td>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/settings-streaming.png" alt="Icecast streaming settings" width="720" height="450" loading="lazy">
+        <figcaption><strong>Streaming.</strong> Icecast source, bitrate, listen URL, and jingle cadence.</figcaption>
+      </figure>
+    </td>
+  </tr>
+</table>
+
+### Light theme and mobile
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <figure>
+        <img src="img/now-playing-light.png" alt="Now playing dashboard in light theme" width="720" height="450" loading="lazy">
+        <figcaption><strong>Light theme.</strong> The same dashboard, switched from the header.</figcaption>
+      </figure>
+    </td>
+    <td width="25%" valign="top">
+      <figure>
+        <img src="img/now-playing-mobile.png" alt="Now playing on a phone-sized screen" width="280" height="606" loading="lazy">
+        <figcaption><strong>Now playing on mobile.</strong></figcaption>
+      </figure>
+    </td>
+    <td width="25%" valign="top">
+      <figure>
+        <img src="img/listen-mobile.png" alt="Public player on a phone-sized screen" width="280" height="606" loading="lazy">
+        <figcaption><strong>Public player on mobile.</strong></figcaption>
+      </figure>
+    </td>
+  </tr>
+</table>
 
 ## Features
 
@@ -10,7 +160,7 @@ GoStream is a self-contained internet radio streaming server written in Go. It s
 - **Playlists**: Manual playlists with drag-and-drop order, plus smart playlists that follow rules (artist, album, genre, year, duration, recently added).
 - **Station playback**: Each playlist can play in order, shuffle, or weighted rotation (avoid the same artist for a few tracks, and avoid repeating a track for a set number of hours).
 - **Jingle Engine**: Automatically inserts jingles after a set number of tracks.
-- **Web UI**: Embedded Vue 3 / Tailwind CSS interface.
+- **Web UI**: Embedded Angular interface, with sign-in, a live dashboard, and a public player page.
 - **Auto-Normalisation**: Uses `ffmpeg` during upload to normalize writable tracks to 128kbps CBR.
 - **Flexible Storage**: Local filesystem (including a read-only music folder), or S3-compatible object storage.
 - **Flexible Database**: SQLite (default) or MariaDB. Existing databases are migrated on startup.
@@ -25,11 +175,13 @@ The default stack uses SQLite and local storage (no separate database container)
 
 ### First-time Setup
 
-1. Open the Web UI and navigate to **Settings**.
-2. Provide your **Icecast Source** details.
-3. Click **Save Configuration**.
-4. Open **Playlists**, create a playlist, add tracks, and set it active.
+1. Open the Web UI and create the first account.
+2. Go to **Settings** and provide your **Icecast Source** details.
+3. Click **Save settings**.
+4. Open **Playlists**, create a playlist, and add tracks. Pin it, or put it on the timetable.
 5. The stream will begin automatically.
+
+The public player is at `/listen` once it is switched on in Settings.
 
 You can drop MP3 files into the tracks folder under the data volume (`~/.local/share/gostream/media/tracks/` on the host, or the mounted media path in Docker). They are imported on startup when `storage.auto_scan_on_startup` is true, or from **Scan Library** in Settings.
 
@@ -66,5 +218,5 @@ The config file is `~/.config/gostream/config.yaml`. New fields are optional.
 
 ## Development
 
-- Frontend: `cd frontend && npm install && npm run dev`
+- Frontend: `cd frontend && npm install && npm start` (proxies `/api` to `http://127.0.0.1:8080`)
 - Backend: `go build && ./gostream` (build the frontend to `frontend/dist` first so Go can embed it).

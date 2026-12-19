@@ -26,6 +26,18 @@ type TrackFilter struct {
 	Limit           int
 	Offset          int
 	ForceLike       bool
+	// Issue narrows to a library health problem, see healthClauses.
+	Issue string
+}
+
+var healthClauses = map[string]string{
+	"no_artwork":   "COALESCE(t.artwork_s3_key, '') = ''",
+	"no_artist":    "COALESCE(t.artist, '') = ''",
+	"no_album":     "COALESCE(t.album, '') = ''",
+	"no_genre":     "COALESCE(t.genre, '') = ''",
+	"no_year":      "COALESCE(t.year, 0) = 0",
+	"never_played": "COALESCE(t.play_count, 0) = 0",
+	"duplicates":   "(LOWER(t.title), LOWER(COALESCE(t.artist, ''))) IN (SELECT LOWER(title), LOWER(COALESCE(artist, '')) FROM tracks GROUP BY LOWER(title), LOWER(COALESCE(artist, '')) HAVING COUNT(*) > 1)",
 }
 
 type trackQuery struct {
@@ -201,6 +213,9 @@ func (filter TrackFilter) where(driver, mode string) (string, []interface{}, str
 	if filter.AddedWithinDays != nil && *filter.AddedWithinDays > 0 {
 		clauses = append(clauses, datePredicate(driver, ">="))
 		args = append(args, sqlTime(time.Now().AddDate(0, 0, -*filter.AddedWithinDays), driver))
+	}
+	if clause, ok := healthClauses[filter.Issue]; ok {
+		clauses = append(clauses, clause)
 	}
 	if len(clauses) == 0 {
 		return "", args, join, nil

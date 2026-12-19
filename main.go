@@ -2,59 +2,55 @@ package main
 
 import (
 	"embed"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"gostream/internal/api"
+	"gostream/internal/auth"
 	"gostream/internal/config"
-	"gostream/internal/db"
-	"gostream/internal/storage"
-	"gostream/internal/stream"
 )
 
 //go:embed all:frontend/dist
 var frontendFS embed.FS
 
 func main() {
-	log.Println("Starting GoStream...")
-
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
 	}
+	dir, err := config.Dir()
+	if err != nil {
+		log.Fatalf("Failed to find the config directory: %v", err)
+	}
+	accounts, err := auth.Open(dir)
+	if err != nil {
+		log.Fatalf("Failed to open the account database: %v", err)
+	}
+	defer accounts.Close()
 
+	if len(os.Args) > 1 {
+		if os.Args[1] != "reset-password" || len(os.Args) != 3 {
+			fmt.Fprintln(os.Stderr, "usage: gostream [reset-password <email>]")
+			os.Exit(2)
+		}
+		password, err := accounts.Reset(os.Args[2])
+		if err != nil {
+			log.Fatalf("Could not reset the password: %v", err)
+		}
+		fmt.Printf("New password for %s: %s\nTwo-factor sign-in has been turned off for this account.\n", os.Args[2], password)
+		return
+	}
+
+	log.Println("Starting GoStream...")
 	if err := config.ApplyTimezone(cfg); err != nil {
 		log.Printf("Warning: Failed to load timezone: %v", err)
 	}
 
-	database, err := db.Connect(cfg)
-	if err != nil {
-		log.Printf("Warning: Failed to connect to database: %v", err)
-	} else {
-		defer database.Close()
-	}
-
-	store, err := storage.New(cfg)
-	if err != nil {
-		log.Printf("Warning: Failed to initialize storage: %v", err)
-	} else if local, ok := store.(*storage.LocalBackend); ok && !local.Writable() {
-		log.Printf("Warning: tracks path %s is read-only; uploads are disabled but scanning and playback will work", local.TracksPath())
-	}
-
-	engine := stream.NewEngine(cfg, database, store)
-	if database != nil && store != nil {
-		engine.Start()
-		defer engine.Stop()
-	} else {
-		log.Printf("Warning: Stream engine disabled until database and storage are configured.")
-	}
-
-	server := api.NewServer(cfg, database, store, engine, frontendFS)
-	if database != nil && store != nil && cfg.Storage.Type == "local" && cfg.Storage.AutoScanOnStartup {
-		server.StartLibraryScan()
-	}
+	server := api.NewServer(cfg, accounts, frontendFS)
+	server.StartLibraryScanOnBoot()
 
 	go func() {
 		if err := server.Start(); err != nil {
@@ -66,4 +62,5 @@ func main() {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 	log.Println("Shutting down GoStream...")
+	server.Shutdown()
 }

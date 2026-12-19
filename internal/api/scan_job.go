@@ -22,6 +22,7 @@ func (s *Server) startLibraryJob(refresh bool) bool {
 	s.scans.progress = storage.ScanProgress{Running: true, Phase: "starting"}
 	s.scans.mu.Unlock()
 
+	rt := s.current.Load()
 	go func() {
 		report := func(progress storage.ScanProgress) {
 			s.scans.mu.Lock()
@@ -31,12 +32,14 @@ func (s *Server) startLibraryJob(refresh bool) bool {
 		var result *storage.ScanResult
 		var err error
 		if refresh {
-			result, err = storage.RefreshMetadata(s.database, s.store, s.cfg, report)
+			result, err = storage.RefreshMetadata(rt.database, rt.store, rt.cfg, report)
 		} else {
-			result, err = storage.ScanLibrary(s.database, s.store, s.cfg, report)
+			result, err = storage.ScanLibrary(rt.database, rt.store, rt.cfg, report)
 		}
-		if result != nil && s.engine != nil {
-			s.engine.ForgetTracks(result.RemovedIDs)
+		if engine := s.engine(); result != nil && engine != nil {
+			engine.ForgetTracks(result.RemovedIDs)
+			engine.ReloadTracks()
+			engine.Refresh()
 		}
 		s.scans.mu.Lock()
 		defer s.scans.mu.Unlock()

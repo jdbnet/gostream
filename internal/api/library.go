@@ -26,6 +26,7 @@ type libraryFilter struct {
 	AddedWithinDays *int     `json:"added_within_days"`
 	Sort            string   `json:"sort"`
 	Dir             string   `json:"dir"`
+	Issue           string   `json:"issue"`
 	Limit           int      `json:"limit"`
 	Offset          int      `json:"offset"`
 }
@@ -45,6 +46,7 @@ func (f libraryFilter) model() db.TrackFilter {
 		DurationMax:     f.DurationMax,
 		AddedWithinDays: f.AddedWithinDays,
 		Sort:            f.Sort,
+		Issue:           f.Issue,
 		Limit:           f.Limit,
 		Offset:          f.Offset,
 	}
@@ -78,6 +80,7 @@ func filterFromQuery(c *gin.Context) libraryFilter {
 		Album:  c.Query("album"),
 		Genre:  c.Query("genre"),
 		Sort:   c.Query("sort"),
+		Issue:  c.Query("issue"),
 		Dir:    c.Query("dir"),
 		Limit:  queryInt(c, "limit"),
 		Offset: queryInt(c, "offset"),
@@ -117,7 +120,7 @@ func (s *Server) handleLibraryTracks(c *gin.Context) {
 	if filter.Limit > 200 {
 		filter.Limit = 200
 	}
-	tracks, total, err := s.database.QueryTracks(filter)
+	tracks, total, err := s.db().QueryTracks(filter)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -127,7 +130,7 @@ func (s *Server) handleLibraryTracks(c *gin.Context) {
 
 func (s *Server) handleLibraryArtists(c *gin.Context) {
 	filter := filterFromQuery(c).model()
-	rows, total, err := s.database.ListArtists(filter)
+	rows, total, err := s.db().ListArtists(filter)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -137,7 +140,7 @@ func (s *Server) handleLibraryArtists(c *gin.Context) {
 
 func (s *Server) handleLibraryAlbums(c *gin.Context) {
 	filter := filterFromQuery(c).model()
-	rows, total, err := s.database.ListAlbums(filter)
+	rows, total, err := s.db().ListAlbums(filter)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -147,7 +150,7 @@ func (s *Server) handleLibraryAlbums(c *gin.Context) {
 
 func (s *Server) handleLibraryGenres(c *gin.Context) {
 	filter := filterFromQuery(c).model()
-	rows, total, err := s.database.ListGenres(filter)
+	rows, total, err := s.db().ListGenres(filter)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -161,7 +164,7 @@ func (s *Server) handleLibraryTrackIDs(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	ids, total, err := s.database.QueryTrackIDs(body.model(), db.TrackIDCap)
+	ids, total, err := s.db().QueryTrackIDs(body.model(), db.TrackIDCap)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -182,9 +185,9 @@ func (s *Server) handleBulkAddPlaylistTracks(c *gin.Context) {
 	var added int
 	var err error
 	if req.Filter != nil {
-		added, err = s.database.AddTracksByFilter(playlistID, req.Filter.model())
+		added, err = s.db().AddTracksByFilter(playlistID, req.Filter.model())
 	} else if len(req.TrackIDs) > 0 {
-		added, err = s.database.AddTracksToPlaylist(playlistID, req.TrackIDs)
+		added, err = s.db().AddTracksToPlaylist(playlistID, req.TrackIDs)
 	} else {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "track_ids or filter required"})
 		return
@@ -193,6 +196,7 @@ func (s *Server) handleBulkAddPlaylistTracks(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	s.engine().Flush(playlistID)
 	c.JSON(http.StatusOK, gin.H{"added": added})
 }
 
@@ -205,10 +209,11 @@ func (s *Server) handleBulkRemovePlaylistTracks(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if err := s.database.RemoveTracksFromPlaylist(playlistID, req.TrackIDs); err != nil {
+	if err := s.db().RemoveTracksFromPlaylist(playlistID, req.TrackIDs); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	s.engine().Flush(playlistID)
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
@@ -225,13 +230,14 @@ func (s *Server) handleReorderPlaylistTracks(c *gin.Context) {
 	}
 	var err error
 	if req.TrackID > 0 {
-		err = s.database.MovePlaylistTrack(playlistID, req.TrackID, req.ToIndex)
+		err = s.db().MovePlaylistTrack(playlistID, req.TrackID, req.ToIndex)
 	} else {
-		err = s.database.ReorderPlaylist(playlistID, req.TrackIDs)
+		err = s.db().ReorderPlaylist(playlistID, req.TrackIDs)
 	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	s.engine().Flush(playlistID)
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }

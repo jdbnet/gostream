@@ -1,0 +1,177 @@
+@if (missing()) {
+  <app-empty title="Playlist not found" text="It may have been deleted."><a hlmBtn variant="outline" routerLink="/playlists">All playlists</a></app-empty>
+} @else if (playlist(); as playlist) {
+  <div class="flex flex-wrap items-center gap-4">
+    <div class="grid size-24 shrink-0 grid-cols-2 overflow-hidden rounded-xl">
+      @for (key of artwork().length >= 4 ? artwork().slice(0, 4) : artwork().slice(0, 1); track $index) {
+        <app-artwork class="size-full rounded-none" [class.col-span-2]="artwork().length < 4" [class.row-span-2]="artwork().length < 4" [key]="key" />
+      } @empty {
+        <app-artwork class="col-span-2 row-span-2 size-full rounded-none" />
+      }
+    </div>
+    <div class="min-w-0 flex-1">
+      <h2 class="truncate text-2xl font-semibold tracking-tight">{{ playlist.name }}</h2>
+      <p class="text-muted-foreground text-sm">{{ plural(total(), 'track') }} · {{ formatSpan(duration()) }}{{ smart() ? ' · Smart playlist' : '' }}</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button hlmBtn [variant]="playlist.is_active ? 'default' : 'outline'" size="sm" type="button" [attr.aria-pressed]="playlist.is_active" (click)="toggleFlag('is_active')">
+        <ng-icon [name]="playlist.is_active ? 'lucidePinOff' : 'lucidePin'" /> {{ playlist.is_active ? 'Unpin' : 'Pin to air' }}
+      </button>
+      <button hlmBtn [variant]="playlist.is_fallback ? 'secondary' : 'outline'" size="sm" type="button" [attr.aria-pressed]="playlist.is_fallback" (click)="toggleFlag('is_fallback')">
+        <ng-icon name="lucideLifeBuoy" /> {{ playlist.is_fallback ? 'Is the fallback' : 'Use as fallback' }}
+      </button>
+    </div>
+  </div>
+
+  <div class="grid items-start gap-4 @4xl/main:grid-cols-[minmax(0,1fr)_20rem] lg:gap-6">
+    <div class="flex min-w-0 flex-col gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <app-search [(value)]="q" placeholder="Search in playlist" />
+        @if (!smart() && selected().size) {
+          <button hlmBtn variant="outline" size="sm" type="button" class="text-destructive" (click)="remove()"><ng-icon name="lucideTrash2" /> Remove {{ selected().size }}</button>
+          <button hlmBtn variant="ghost" size="sm" type="button" (click)="selected.set(empty)">Clear</button>
+        }
+        @if (!smart()) {
+          <button hlmBtn size="sm" class="ms-auto" type="button" [attr.aria-expanded]="showUpload()" (click)="showUpload.set(!showUpload())"><ng-icon name="lucideUpload" /> Upload</button>
+        }
+      </div>
+      @if (showUpload()) {
+        <app-uploader endpoint="/api/tracks" label="Upload into this playlist" [fields]="uploadFields()" (uploaded)="loadTracks()" />
+      }
+
+      <ul cdkDropList [cdkDropListDisabled]="!canReorder()" (cdkDropListDropped)="drop($event)" class="rounded-lg border">
+        @for (track of tracks(); track track.id; let i = $index) {
+          <li cdkDrag class="media-row flex items-center gap-3 border-b px-3 py-1.5 last:border-b-0" [class.is-selected]="selected().has(track.id)">
+            @if (canReorder()) {
+              <span cdkDragHandle class="text-muted-foreground cursor-grab touch-none" aria-hidden="true"><ng-icon name="lucideGripVertical" /></span>
+            }
+            @if (!smart()) {
+              <hlm-checkbox [checked]="selected().has(track.id)" [aria-label]="'Select ' + track.title" (click)="$event.shiftKey && select(i, $event)" (checkedChange)="select(i, {})" />
+            }
+            <span class="text-muted-foreground w-7 text-end text-xs tabular-nums">{{ i + 1 }}</span>
+            <app-artwork class="size-9" [key]="track.artwork_s3_key" />
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-sm font-medium">{{ track.title }}</p>
+              <p class="text-muted-foreground truncate text-xs">{{ track.artist }}{{ track.album ? ' · ' + track.album : '' }}</p>
+            </div>
+            <span class="text-muted-foreground font-mono text-xs tabular-nums">{{ formatDuration(track.duration_seconds) }}</span>
+            <app-row-menu [actions]="menu(track, i)" [label]="track.title" />
+          </li>
+        } @empty {
+          @if (!loading()) {
+            <li>
+              <app-empty
+                [title]="q() ? 'No tracks match' : 'This playlist is empty'"
+                [text]="q() ? '' : smart() ? 'Set some rules and save.' : 'Upload here, or add tracks from the library.'"
+              >
+                @if (!smart() && !q()) {
+                  <a hlmBtn variant="outline" routerLink="/library">Open library</a>
+                }
+              </app-empty>
+            </li>
+          }
+        }
+      </ul>
+      @if (loading()) {
+        <div class="flex justify-center"><hlm-spinner class="text-xl" /></div>
+      } @else if (tracks().length < total()) {
+        <button hlmBtn variant="outline" class="self-center" type="button" (click)="loadTracks(true)">Show more</button>
+      }
+    </div>
+
+    <form class="flex flex-col gap-4 @max-4xl/main:-order-1" (submit)="$event.preventDefault(); save()">
+      @if (smart()) {
+        <section hlmCard class="gap-3">
+          <div hlmCardHeader>
+            <h2 hlmCardTitle>Rules</h2>
+            <p hlmCardDescription>Tracks must match every rule you set.</p>
+          </div>
+          <div hlmCardContent class="grid gap-3">
+            <app-multi-picker label="Artists" [values]="rules().artist_in" (valuesChange)="setList('artist_in', $event)" [search]="searchArtists" />
+            <app-multi-picker label="Albums" [values]="rules().album_in" (valuesChange)="setList('album_in', $event)" [search]="searchAlbums" />
+            <app-multi-picker label="Genres" [values]="rules().genre_in" (valuesChange)="setList('genre_in', $event)" [search]="searchGenres" />
+            <fieldset class="grid grid-cols-2 gap-2">
+              <legend class="mb-1.5 text-sm font-medium">Year</legend>
+              <input hlmInput type="number" min="0" aria-label="Year from" placeholder="From" [value]="rules().year_min ?? ''" (input)="setNumber('year_min', $any($event.target).value)" />
+              <input hlmInput type="number" min="0" aria-label="Year to" placeholder="To" [value]="rules().year_max ?? ''" (input)="setNumber('year_max', $any($event.target).value)" />
+            </fieldset>
+            <fieldset class="grid grid-cols-2 gap-2">
+              <legend class="mb-1.5 text-sm font-medium">Length in seconds</legend>
+              <input hlmInput type="number" min="0" aria-label="Shortest length" placeholder="Min" [value]="rules().duration_min ?? ''" (input)="setNumber('duration_min', $any($event.target).value)" />
+              <input hlmInput type="number" min="0" aria-label="Longest length" placeholder="Max" [value]="rules().duration_max ?? ''" (input)="setNumber('duration_max', $any($event.target).value)" />
+            </fieldset>
+            <label class="grid gap-1.5 text-sm font-medium">
+              Added within days
+              <input hlmInput type="number" min="0" placeholder="Any time" [value]="rules().added_within_days ?? ''" (input)="setNumber('added_within_days', $any($event.target).value)" />
+            </label>
+            <p class="bg-muted rounded-md px-3 py-2 text-sm" role="status">
+              @if (preview(); as preview) {
+                @if (preview.total) {
+                  Matches <strong>{{ plural(preview.total, 'track') }}</strong>, {{ formatSpan(preview.total_duration) }}.
+                } @else {
+                  Matches nothing yet.
+                }
+              } @else {
+                Checking…
+              }
+            </p>
+          </div>
+        </section>
+      }
+
+      <section hlmCard class="gap-3">
+        <div hlmCardHeader><h2 hlmCardTitle>Playback</h2></div>
+        <div hlmCardContent class="grid gap-3">
+          <div class="grid gap-1.5">
+            <span class="text-sm font-medium" id="mode-label">Order</span>
+            <hlm-select [value]="settings().playback_mode" (valueChange)="set('playback_mode', $any($event))" [itemToString]="modeLabel">
+              <hlm-select-trigger class="w-full" aria-labelledby="mode-label"><hlm-select-value /></hlm-select-trigger>
+              <hlm-select-content *hlmSelectPortal>
+                <hlm-select-group>
+                  <hlm-select-item value="order">In order</hlm-select-item>
+                  <hlm-select-item value="shuffle">Shuffle</hlm-select-item>
+                  <hlm-select-item value="weighted">Weighted rotation</hlm-select-item>
+                </hlm-select-group>
+              </hlm-select-content>
+            </hlm-select>
+          </div>
+          <label class="grid gap-1.5 text-sm font-medium">
+            Artist separation
+            <input hlmInput type="number" min="0" [value]="settings().artist_separation" (input)="set('artist_separation', count($any($event.target).value))" />
+            <span class="text-muted-foreground text-xs font-normal">Tracks to leave before the same artist again.</span>
+          </label>
+          <label class="grid gap-1.5 text-sm font-medium">
+            Repeat gap in hours
+            <input hlmInput type="number" min="0" [value]="settings().track_repeat_hours" (input)="set('track_repeat_hours', count($any($event.target).value))" />
+            <span class="text-muted-foreground text-xs font-normal">How long before a track can play again.</span>
+          </label>
+          <div class="grid gap-1.5">
+            <span class="text-sm font-medium" id="group-label">Jingle group</span>
+            <hlm-select [value]="settings().jingle_group_id" (valueChange)="set('jingle_group_id', $any($event) ?? 0)" [itemToString]="groupLabel">
+              <hlm-select-trigger class="w-full" aria-labelledby="group-label"><hlm-select-value /></hlm-select-trigger>
+              <hlm-select-content *hlmSelectPortal>
+                <hlm-select-group>
+                  <hlm-select-item [value]="0">All jingles</hlm-select-item>
+                  @for (group of groups(); track group.id) {
+                    <hlm-select-item [value]="group.id">{{ group.name }}</hlm-select-item>
+                  }
+                </hlm-select-group>
+              </hlm-select-content>
+            </hlm-select>
+          </div>
+          <label class="grid gap-1.5 text-sm font-medium">
+            Jingle every
+            <input hlmInput type="number" min="0" placeholder="Station setting" [value]="settings().jingle_interval < 0 ? '' : settings().jingle_interval" (input)="set('jingle_interval', count($any($event.target).value, -1))" />
+            <span class="text-muted-foreground text-xs font-normal">Tracks between jingles. Empty uses the station setting, 0 turns them off.</span>
+          </label>
+        </div>
+      </section>
+
+      <button hlmBtn type="submit" [disabled]="!dirty() || saving()">{{ dirty() ? 'Save changes' : 'Saved' }}</button>
+    </form>
+  </div>
+} @else {
+  <div class="flex justify-center p-8"><hlm-spinner class="text-2xl" /></div>
+}
+
+<app-track-editor [(open)]="editorOpen" [track]="editing()" (saved)="loadTracks()" (deleted)="loadTracks()" />

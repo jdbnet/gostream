@@ -1,0 +1,93 @@
+<div class="mx-auto flex min-h-svh w-full max-w-lg flex-col gap-4 p-4">
+  <header class="flex items-center gap-2">
+    <app-logo class="size-7" />
+    <h1 class="truncate font-semibold">{{ station()?.name || 'GoStream' }}</h1>
+    <button hlmBtn variant="ghost" size="icon-sm" class="ms-auto" type="button" [attr.aria-label]="theme.dark() ? 'Use light theme' : 'Use dark theme'" (click)="theme.toggle()">
+      <ng-icon [name]="theme.dark() ? 'lucideSun' : 'lucideMoon'" />
+    </button>
+  </header>
+
+  <main class="flex flex-1 flex-col gap-4">
+    @if (failed() && !station()) {
+      <app-empty icon="lucideRadio" title="Can't reach the station" text="Try again in a moment." />
+    } @else if (station(); as station) {
+      @if (!station.enabled) {
+        <app-empty icon="lucideRadio" title="This page is switched off" text="The station has not made its player public." />
+      } @else {
+        <section hlmCard class="py-5">
+          <div hlmCardContent class="grid justify-items-center gap-4 text-center">
+            <app-artwork class="aspect-square w-full max-w-72 rounded-xl" [key]="station.now?.artwork" />
+            <div class="w-full min-w-0">
+              <p class="truncate text-xl font-semibold">{{ station.now?.title || (station.on_air ? 'On air' : 'Off air') }}</p>
+              <p class="text-muted-foreground truncate">{{ station.now?.artist }}</p>
+            </div>
+            @if (station.now; as now) {
+              <div class="grid w-full gap-1.5">
+                <hlm-progress [value]="progress()" aria-label="Track progress"><hlm-progress-indicator /></hlm-progress>
+                <div class="text-muted-foreground flex justify-between font-mono text-xs tabular-nums">
+                  <span>{{ formatDuration(elapsed()) }}</span>
+                  <span>{{ formatDuration(now.duration_seconds) }}</span>
+                </div>
+              </div>
+            }
+            <button hlmBtn size="lg" class="w-full max-w-56" type="button" [disabled]="!station.listen_url" [attr.aria-pressed]="player.playing()" (click)="player.toggle(station.listen_url!)">
+              @if (player.loading()) {
+                <hlm-spinner />
+              } @else {
+                <ng-icon [name]="player.playing() ? 'lucideSquare' : 'lucidePlay'" />
+              }
+              {{ player.playing() ? 'Stop' : 'Listen live' }}
+            </button>
+          </div>
+        </section>
+
+        @if (station.requests) {
+          <section hlmCard class="gap-3">
+            <div hlmCardHeader>
+              <h2 hlmCardTitle>Request a song</h2>
+              <p hlmCardDescription>Search the library and pick one.</p>
+            </div>
+            <div hlmCardContent class="grid gap-2">
+              <app-search class="sm:w-full" [(value)]="q" placeholder="Search songs and artists" />
+              <ul class="grid">
+                @for (track of results(); track track.id) {
+                  <li class="flex items-center gap-3 py-1.5">
+                    <app-artwork class="size-9" [key]="track.artwork" />
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate text-sm font-medium">{{ track.title }}</p>
+                      <p class="text-muted-foreground truncate text-xs">{{ track.artist }}</p>
+                    </div>
+                    <button hlmBtn variant="outline" size="sm" type="button" [disabled]="requesting() === track.id" (click)="request(track)">Request</button>
+                  </li>
+                }
+              </ul>
+              @if (results()?.length === 0) {
+                <p class="text-muted-foreground text-sm" role="status">No songs match that.</p>
+              }
+            </div>
+          </section>
+        }
+
+        @if (station.recent?.length) {
+          <section hlmCard class="gap-3">
+            <div hlmCardHeader><h2 hlmCardTitle>Recently played</h2></div>
+            <div hlmCardContent>
+              <ul class="grid">
+                @for (track of station.recent; track $index) {
+                  <li class="flex items-center gap-3 py-1.5">
+                    <app-artwork class="size-9" [key]="track.artwork" />
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate text-sm font-medium">{{ track.title }}</p>
+                      <p class="text-muted-foreground truncate text-xs">{{ track.artist }}</p>
+                    </div>
+                    <time class="text-muted-foreground font-mono text-xs" [attr.datetime]="track.played_at">{{ formatTime(track.played_at!) }}</time>
+                  </li>
+                }
+              </ul>
+            </div>
+          </section>
+        }
+      }
+    }
+  </main>
+</div>

@@ -1,0 +1,63 @@
+<section hlmCard class="gap-3">
+  <div hlmCardHeader>
+    <h2 hlmCardTitle>{{ user()?.name }}</h2>
+    <p hlmCardDescription>{{ user()?.email }}</p>
+  </div>
+</section>
+
+<section hlmCard class="gap-4">
+  <div hlmCardHeader><h2 hlmCardTitle>Password</h2></div>
+  <form hlmCardContent class="grid max-w-sm gap-3" (submit)="changePassword($event)">
+    <input type="email" autocomplete="username" class="sr-only" tabindex="-1" aria-hidden="true" [value]="user()?.email ?? ''" readonly />
+    <label class="grid gap-1.5 text-sm font-medium">Current password <input hlmInput type="password" autocomplete="current-password" [value]="current()" (input)="current.set($any($event.target).value)" /></label>
+    <label class="grid gap-1.5 text-sm font-medium">New password <input hlmInput type="password" autocomplete="new-password" [value]="next()" (input)="next.set($any($event.target).value)" /></label>
+    <label class="grid gap-1.5 text-sm font-medium">Confirm new password <input hlmInput type="password" autocomplete="new-password" [value]="confirm()" (input)="confirm.set($any($event.target).value)" /></label>
+    @if (passwordProblem()) {
+      <p class="text-destructive text-sm" role="alert">{{ passwordProblem() }}</p>
+    }
+    <button hlmBtn type="submit" class="justify-self-start" [disabled]="!canChange() || busy()">Change password</button>
+  </form>
+</section>
+
+<section hlmCard class="gap-4">
+  <div hlmCardHeader>
+    <h2 hlmCardTitle>Two-factor sign in</h2>
+    <p hlmCardDescription>A code from your phone as well as your password.</p>
+    <div hlmCardAction><span hlmBadge [variant]="user()?.two_factor ? 'default' : 'outline'">{{ user()?.two_factor ? 'On' : 'Off' }}</span></div>
+  </div>
+  <div hlmCardContent class="grid gap-4">
+    @if (backupCodes().length) {
+      <div class="bg-muted/50 grid gap-3 rounded-lg border p-4">
+        <p class="text-sm font-medium">Save these backup codes now. Each works once, and they are not shown again.</p>
+        <ul class="grid grid-cols-2 gap-1 font-mono text-sm sm:grid-cols-4">
+          @for (backup of backupCodes(); track backup) {
+            <li>{{ backup }}</li>
+          }
+        </ul>
+        <button hlmBtn variant="outline" size="sm" type="button" class="justify-self-start" (click)="copyCodes()">Copy codes</button>
+      </div>
+    }
+
+    @if (user()?.two_factor) {
+      <form class="flex flex-wrap items-end gap-2" (submit)="disable($event)">
+        <label class="grid gap-1.5 text-sm font-medium">Your password <input hlmInput type="password" autocomplete="current-password" [value]="disablePassword()" (input)="disablePassword.set($any($event.target).value)" /></label>
+        <button hlmBtn variant="outline" type="submit" [disabled]="!disablePassword() || busy()">Turn off two-factor</button>
+      </form>
+    } @else if (enrolment(); as setup) {
+      <div class="flex flex-col gap-4 sm:flex-row">
+        <img [src]="setup.qr" alt="QR code for your authenticator app" width="200" height="200" class="size-50 self-start rounded-lg bg-white p-2" />
+        <form class="grid content-start gap-3" (submit)="enable($event)">
+          <p class="text-sm">Scan the code, or type this key into your app:</p>
+          <code class="bg-muted rounded px-2 py-1 font-mono text-sm break-all">{{ setup.secret }}</code>
+          <label class="grid gap-1.5 text-sm font-medium">Code from the app <input hlmInput inputmode="numeric" autocomplete="one-time-code" maxlength="6" [value]="code()" (input)="code.set($any($event.target).value)" /></label>
+          <div class="flex gap-2">
+            <button hlmBtn type="submit" [disabled]="code().trim().length < 6 || busy()">Turn on</button>
+            <button hlmBtn variant="ghost" type="button" (click)="enrolment.set(null)">Cancel</button>
+          </div>
+        </form>
+      </div>
+    } @else {
+      <button hlmBtn type="button" class="justify-self-start" [disabled]="busy()" (click)="begin()">Set up two-factor</button>
+    }
+  </div>
+</section>

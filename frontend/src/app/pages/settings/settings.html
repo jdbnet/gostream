@@ -1,0 +1,141 @@
+@if (config(); as config) {
+  @if (problems().length) {
+    <div hlmAlert variant="destructive">
+      <ng-icon name="lucideCircleAlert" />
+      <h2 hlmAlertTitle>Saved, but not everything started</h2>
+      <p hlmAlertDescription>
+        @for (problem of problems(); track problem) {
+          <span class="block">{{ problem }}</span>
+        }
+      </p>
+    </div>
+  }
+
+  <form (submit)="save($event)" novalidate>
+    <div hlmTabs [tab]="tab()" (tabActivated)="tab.set($event)" class="gap-4">
+      <div class="overflow-x-auto">
+        <div hlmTabsList aria-label="Settings sections">
+          @for (section of sections; track section.id) {
+            <button [hlmTabsTrigger]="section.id" type="button">{{ section.label }}</button>
+          }
+        </div>
+      </div>
+
+      @for (section of sections; track section.id) {
+        <div [hlmTabsContent]="section.id" class="flex flex-col gap-4">
+          @for (card of section.cards; track card.title) {
+            <section hlmCard class="gap-4">
+              <div hlmCardHeader>
+                <h2 hlmCardTitle>{{ card.title }}</h2>
+                @if (card.description) {
+                  <p hlmCardDescription>{{ card.description }}</p>
+                }
+              </div>
+              <div hlmCardContent class="grid gap-4 @2xl/main:grid-cols-2">
+                @for (field of card.fields; track field.path) {
+                  @if (!field.when || field.when(config)) {
+                    <div class="grid content-start gap-1.5" [class.col-span-full]="field.wide">
+                      @if (field.kind === 'switch') {
+                        <div class="flex items-center justify-between gap-4 rounded-lg border p-3">
+                          <div class="grid gap-0.5">
+                            <label class="text-sm font-medium" [attr.for]="field.path">{{ field.label }}</label>
+                            @if (field.hint) {
+                              <span class="text-muted-foreground text-xs">{{ field.hint }}</span>
+                            }
+                          </div>
+                          <hlm-switch [inputId]="field.path" [checked]="checked(config, field)" (checkedChange)="set(field, $event)" />
+                        </div>
+                      } @else {
+                        @if (field.kind === 'choice') {
+                          <span class="text-sm font-medium" [id]="field.path + '-label'">{{ field.label }}</span>
+                          <hlm-select [value]="value(config, field)" (valueChange)="$event && set(field, $event)" [itemToString]="label(field)">
+                            <hlm-select-trigger class="w-full" [attr.aria-labelledby]="field.path + '-label'"><hlm-select-value /></hlm-select-trigger>
+                            <hlm-select-content *hlmSelectPortal>
+                              <hlm-select-group>
+                                @for (choice of field.choices; track choice.value) {
+                                  <hlm-select-item [value]="choice.value">{{ choice.label }}</hlm-select-item>
+                                }
+                              </hlm-select-group>
+                            </hlm-select-content>
+                          </hlm-select>
+                        } @else {
+                          <label class="text-sm font-medium" [attr.for]="field.path">{{ field.label }}</label>
+                          <input
+                            hlmInput
+                            [id]="field.path"
+                            [type]="field.kind ?? 'text'"
+                            [placeholder]="field.placeholder ?? ''"
+                            [autocomplete]="field.kind === 'password' ? 'new-password' : 'off'"
+                            [value]="value(config, field)"
+                            (input)="set(field, $any($event.target).value)"
+                          />
+                        }
+                        @if (field.hint) {
+                          <span class="text-muted-foreground text-xs">{{ field.hint }}</span>
+                        }
+                      }
+                    </div>
+                  }
+                }
+                @if (section.id === 'sso' && config.sso.enabled) {
+                  <p class="text-muted-foreground col-span-full text-sm">
+                    Redirect URI to register with the provider: <code class="bg-muted rounded px-1.5 py-0.5 font-mono text-xs break-all">{{ ssoRedirect }}</code>
+                  </p>
+                }
+              </div>
+            </section>
+          }
+
+          @if (section.id === 'storage') {
+            <section hlmCard class="gap-3">
+              <div hlmCardHeader>
+                <h2 hlmCardTitle>Library maintenance</h2>
+                <p hlmCardDescription>Scan finds new and removed files. Refresh re-reads tags and artwork.</p>
+              </div>
+              <div hlmCardContent class="grid gap-3">
+                <div class="flex flex-wrap gap-2">
+                  <button hlmBtn variant="outline" type="button" [disabled]="scan()?.running" (click)="startJob('scan')"><ng-icon name="lucideFolderSearch" /> Scan library</button>
+                  <button hlmBtn variant="outline" type="button" [disabled]="scan()?.running" (click)="startJob('refresh')"><ng-icon name="lucideRefreshCw" /> Refresh metadata</button>
+                </div>
+                @if (scan(); as job) {
+                  @if (job.phase) {
+                    <div class="grid gap-1.5" role="status">
+                      <p class="truncate text-sm" [title]="job.phase">{{ job.phase }}</p>
+                      <hlm-progress [value]="scanPercent()" aria-label="Scan progress"><hlm-progress-indicator /></hlm-progress>
+                      <p class="text-muted-foreground text-xs">
+                        @if (job.total) {
+                          {{ job.seen }}/{{ job.total }} ·
+                        }
+                        {{ job.imported }} imported, {{ job.updated }} updated, {{ job.removed }} removed, {{ job.skipped }} skipped
+                      </p>
+                      @if (job.errors?.length) {
+                        <details class="text-destructive text-sm">
+                          <summary>{{ plural(job.errors!.length, 'error') }}</summary>
+                          <ul class="mt-1 grid max-h-40 gap-1 overflow-y-auto text-xs">
+                            @for (error of job.errors; track $index) {
+                              <li>{{ error }}</li>
+                            }
+                          </ul>
+                        </details>
+                      }
+                    </div>
+                  }
+                }
+              </div>
+            </section>
+          }
+        </div>
+      }
+    </div>
+
+    <div class="bg-background/90 sticky bottom-0 mt-4 flex items-center justify-end gap-2 border-t py-3 backdrop-blur">
+      @if (dirty()) {
+        <span class="text-muted-foreground me-auto text-sm" role="status">Unsaved changes. Saving restarts the stream.</span>
+        <button hlmBtn variant="ghost" type="button" (click)="discard()">Discard</button>
+      }
+      <button hlmBtn type="submit" [disabled]="!dirty() || saving()">{{ saving() ? 'Saving…' : 'Save settings' }}</button>
+    </div>
+  </form>
+} @else {
+  <hlm-skeleton class="h-96 w-full rounded-xl" />
+}
