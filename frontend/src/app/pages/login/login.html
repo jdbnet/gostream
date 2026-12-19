@@ -1,0 +1,40 @@
+<app-auth-layout title="Welcome back" description="Sign in to run your station">
+  <form class="grid gap-5" novalidate [formRoot]="fields" (submit)="onSubmit($event)">
+    @if (ssoEnabled()) {
+      <button hlmBtn variant="outline" class="w-full" type="button" [disabled]="busy()" (click)="startSso()">Continue with single sign-on</button>
+      <p class="text-muted-foreground text-center text-xs">Or with your email</p>
+    }
+    <div hlmField>
+      <label hlmFieldLabel for="email">Email</label>
+      <input hlmInput id="email" type="email" autocomplete="username" placeholder="you@example.com" [formField]="fields.email" />
+      @if (fields.email().touched()) {
+        @for (item of fields.email().errors(); track item.kind) {
+          <p hlmFieldError>{{ item.message }}</p>
+        }
+      }
+    </div>
+    <div hlmField>
+      <label hlmFieldLabel for="password">Password</label>
+      <div hlmInputGroup>
+        <input hlmInputGroupInput id="password" [type]="showPassword() ? 'text' : 'password'" autocomplete="current-password" [formField]="fields.password" />
+        <div hlmInputGroupAddon align="inline-end">
+          <button hlmInputGroupButton size="icon-xs" type="button" [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'" (click)="showPassword.set(!showPassword())">
+            <ng-icon [name]="showPassword() ? 'lucideEyeOff' : 'lucideEye'" />
+          </button>
+        </div>
+      </div>
+      @if (fields.password().touched()) {
+        @for (item of fields.password().errors(); track item.kind) {
+          <p hlmFieldError>{{ item.message }}</p>
+        }
+      }
+    </div>
+    @if (error()) {
+      <p class="text-destructive text-sm" role="alert">{{ error() }}</p>
+    }
+    <button hlmBtn class="w-full" type="submit" [disabled]="busy()">{{ busy() ? 'Signing in…' : 'Sign in' }}</button>
+    <p class="text-muted-foreground text-center text-xs text-balance">
+      Forgotten your password? Another user can reset it, or run <code class="font-mono">gostream reset-password</code> on the server.
+    </p>
+  </form>
+</app-auth-layout>

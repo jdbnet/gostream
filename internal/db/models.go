@@ -47,10 +47,12 @@ type Track struct {
 }
 
 type Jingle struct {
-	ID         int       `db:"id" json:"id"`
-	Name       string    `db:"name" json:"name"`
-	S3Key      string    `db:"s3_key" json:"s3_key"`
-	UploadedAt time.Time `db:"uploaded_at" json:"uploaded_at"`
+	ID              int       `db:"id" json:"id"`
+	Name            string    `db:"name" json:"name"`
+	S3Key           string    `db:"s3_key" json:"s3_key"`
+	UploadedAt      time.Time `db:"uploaded_at" json:"uploaded_at"`
+	GroupID         int       `db:"group_id" json:"group_id"`
+	DurationSeconds int       `db:"duration_seconds" json:"duration_seconds"`
 }
 
 type Playlist struct {
@@ -63,6 +65,9 @@ type Playlist struct {
 	PlaybackMode     string    `db:"playback_mode" json:"playback_mode"`
 	ArtistSeparation int       `db:"artist_separation" json:"artist_separation"`
 	TrackRepeatHours int       `db:"track_repeat_hours" json:"track_repeat_hours"`
+	IsFallback       bool      `db:"is_fallback" json:"is_fallback"`
+	JingleGroupID    int       `db:"jingle_group_id" json:"jingle_group_id"`
+	JingleInterval   int       `db:"jingle_interval" json:"jingle_interval"`
 }
 
 func (db *DB) InsertTrack(t *Track) error {
@@ -216,7 +221,7 @@ func (db *DB) IncrementPlayCount(id int) error {
 }
 
 func (db *DB) InsertJingle(j *Jingle) error {
-	res, err := db.NamedExec(`INSERT INTO jingles (name, s3_key) VALUES (:name, :s3_key)`, j)
+	res, err := db.NamedExec(`INSERT INTO jingles (name, s3_key, group_id, duration_seconds) VALUES (:name, :s3_key, :group_id, :duration_seconds)`, j)
 	if err != nil {
 		return err
 	}
@@ -278,7 +283,10 @@ func (db *DB) DeletePlaylist(id int) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec("DELETE FROM playlist_tracks WHERE playlist_id = ?", id)
+	if _, err = db.Exec("DELETE FROM playlist_tracks WHERE playlist_id = ?", id); err != nil {
+		return err
+	}
+	_, err = db.Exec("DELETE FROM timetable WHERE playlist_id = ?", id)
 	return err
 }
 
@@ -320,35 +328,6 @@ func (db *DB) RemoveTrackFromPlaylist(playlistID, trackID int) error {
 	return err
 }
 
-type PlayHistoryEntry struct {
-	ID        int       `db:"id" json:"id"`
-	TrackID   int       `db:"track_id" json:"track_id"`
-	PlayedAt  time.Time `db:"played_at" json:"played_at"`
-	WasJingle bool      `db:"was_jingle" json:"was_jingle"`
-	Track     Track     `json:"track,omitempty"` // populated manually
-}
-
-func (db *DB) RecordPlay(trackID int, wasJingle bool) error {
-	_, err := db.Exec("INSERT INTO play_history (track_id, was_jingle) VALUES (?, ?)", trackID, wasJingle)
-	return err
-}
-
-func (db *DB) GetRecentHistory(limit int) ([]PlayHistoryEntry, error) {
-	entries := []PlayHistoryEntry{}
-	err := db.Select(&entries, "SELECT * FROM play_history ORDER BY played_at DESC LIMIT ?", limit)
-	if err != nil {
-		return nil, err
-	}
-	for i, entry := range entries {
-		if !entry.WasJingle {
-			var track Track
-			db.Get(&track, "SELECT * FROM tracks WHERE id = ?", entry.TrackID)
-			entries[i].Track = track
-		}
-	}
-	return entries, nil
-}
-
 type Timetable struct {
 	ID       int    `db:"id" json:"id"`
 	Name     string `db:"name" json:"name"`
@@ -362,6 +341,9 @@ type TimetableEntry struct {
 	StartMinute int `db:"start_minute" json:"start_minute"`
 	EndMinute   int `db:"end_minute" json:"end_minute"`
 	TimetableID int `db:"timetable_id" json:"timetable_id"`
+	// JingleGroupID 0 and JingleInterval -1 inherit from the playlist.
+	JingleGroupID  int `db:"jingle_group_id" json:"jingle_group_id"`
+	JingleInterval int `db:"jingle_interval" json:"jingle_interval"`
 }
 
 func (db *DB) GetTimetables() ([]Timetable, error) {
@@ -400,8 +382,8 @@ func (db *DB) SaveTimetableEntry(entry *TimetableEntry) error {
 			entry.PlaylistID, entry.DayOfWeek, entry.StartMinute, entry.EndMinute, entry.ID, active.ID)
 		return err
 	}
-	res, err := db.Exec(`INSERT INTO timetable (playlist_id, day_of_week, start_minute, end_minute, timetable_id) VALUES (?, ?, ?, ?, ?)`,
-		entry.PlaylistID, entry.DayOfWeek, entry.StartMinute, entry.EndMinute, active.ID)
+	res, err := db.Exec(`INSERT INTO timetable (playlist_id, day_of_week, start_minute, end_minute, timetable_id, jingle_group_id, jingle_interval) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		entry.PlaylistID, entry.DayOfWeek, entry.StartMinute, entry.EndMinute, active.ID, entry.JingleGroupID, entry.JingleInterval)
 	if err == nil {
 		id, _ := res.LastInsertId()
 		entry.ID = int(id)
@@ -418,7 +400,7 @@ func (db *DB) DeleteTimetableEntry(id int) error {
 	return err
 }
 
-func (db *DB) CreateTimetable(name string, copyActive bool) (*Timetable, error) {
+func (db *DB) CreateTimetable(name string, copyFrom int) (*Timetable, error) {
 	res, err := db.Exec(`INSERT INTO timetables (name, is_active) VALUES (?, 0)`, name)
 	if err != nil {
 		return nil, err
@@ -427,13 +409,9 @@ func (db *DB) CreateTimetable(name string, copyActive bool) (*Timetable, error) 
 	if err != nil {
 		return nil, err
 	}
-	if copyActive {
-		active, err := db.ActiveTimetable()
-		if err != nil {
-			return nil, err
-		}
-		if _, err := db.Exec(`INSERT INTO timetable (playlist_id, day_of_week, start_minute, end_minute, timetable_id)
-			SELECT playlist_id, day_of_week, start_minute, end_minute, ? FROM timetable WHERE timetable_id = ?`, id, active.ID); err != nil {
+	if copyFrom > 0 {
+		if _, err := db.Exec(`INSERT INTO timetable (playlist_id, day_of_week, start_minute, end_minute, timetable_id, jingle_group_id, jingle_interval)
+			SELECT playlist_id, day_of_week, start_minute, end_minute, ?, jingle_group_id, jingle_interval FROM timetable WHERE timetable_id = ?`, id, copyFrom); err != nil {
 			return nil, err
 		}
 	}

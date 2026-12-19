@@ -1,4 +1,4 @@
-# Build stage 1: Vite + Vue
+# Build stage 1: Angular
 FROM node:26-alpine AS frontend-builder
 WORKDIR /app
 COPY frontend/package*.json ./

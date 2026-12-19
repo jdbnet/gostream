@@ -400,14 +400,17 @@ func (db *DB) listSmartPage(playlist *Playlist, text string, offset, limit int) 
 	if err := db.Get(&duration, durationSQL, built.countArgs...); err != nil {
 		return PlaylistPage{}, err
 	}
+	// Covers come from the first matches that have artwork.
 	artwork := []string{}
-	artSQL := strings.Replace(built.selectSQL, "SELECT t.*", "SELECT t.artwork_s3_key", 1)
-	artSQL = strings.Replace(artSQL, "LIMIT ? OFFSET ?", "AND t.artwork_s3_key <> '' LIMIT 4", 1)
-	artArgs := append([]interface{}{}, built.args...)
-	if len(artArgs) >= 2 {
-		artArgs = artArgs[:len(artArgs)-2]
+	cover := filter
+	cover.Limit, cover.Offset = 100, 0
+	if sample, _, err := db.QueryTracks(cover); err == nil {
+		for _, t := range sample {
+			if t.ArtworkS3Key != "" && len(artwork) < 4 {
+				artwork = append(artwork, t.ArtworkS3Key)
+			}
+		}
 	}
-	_ = db.Select(&artwork, artSQL, artArgs...)
 	return PlaylistPage{Tracks: tracks, Total: total, TotalDuration: duration, Artwork: artwork}, nil
 }
 
@@ -441,6 +444,6 @@ func (db *DB) SavePlaylist(p *Playlist) error {
 	if p.TrackRepeatHours <= 0 {
 		p.TrackRepeatHours = 4
 	}
-	_, err := db.NamedExec(`UPDATE playlists SET name=:name, kind=:kind, rules=:rules, playback_mode=:playback_mode, artist_separation=:artist_separation, track_repeat_hours=:track_repeat_hours WHERE id=:id`, p)
+	_, err := db.NamedExec(`UPDATE playlists SET name=:name, kind=:kind, rules=:rules, playback_mode=:playback_mode, artist_separation=:artist_separation, track_repeat_hours=:track_repeat_hours, jingle_group_id=:jingle_group_id, jingle_interval=:jingle_interval WHERE id=:id`, p)
 	return err
 }

@@ -220,8 +220,9 @@ func RegisterJingleFromFile(database *db.DB, srcPath, storageKey, name string) (
 	}
 
 	j := &db.Jingle{
-		Name:  name,
-		S3Key: storageKey,
+		Name:            name,
+		S3Key:           storageKey,
+		DurationSeconds: probedSeconds(srcPath),
 	}
 	if err := database.InsertJingle(j); err != nil {
 		return nil, err
@@ -270,12 +271,21 @@ func ProcessJingle(database *db.DB, backend Backend, srcPath, storageKey, name s
 	}
 
 	j := &db.Jingle{
-		Name:  name,
-		S3Key: storageKey,
+		Name:            name,
+		S3Key:           storageKey,
+		DurationSeconds: probedSeconds(outPath),
 	}
 	if err := database.InsertJingle(j); err != nil {
 		return nil, err
 	}
 
 	return j, nil
+}
+
+func probedSeconds(path string) int {
+	meta, err := upload.ExtractMetadata(path)
+	if err != nil {
+		return 0
+	}
+	return meta.DurationSeconds
 }

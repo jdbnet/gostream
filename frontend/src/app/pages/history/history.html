@@ -1,0 +1,132 @@
+<div hlmTabs [tab]="tab()" (tabActivated)="tab.set($event)" class="gap-4">
+  <div hlmTabsList aria-label="History views">
+    <button hlmTabsTrigger="log">Play log</button>
+    <button hlmTabsTrigger="reports">Reports</button>
+    <button hlmTabsTrigger="listeners">Listeners</button>
+  </div>
+
+  <div hlmTabsContent="log" class="flex flex-col gap-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <app-search [(value)]="q" placeholder="Search title or artist" />
+      <hlm-select [value]="kind()" (valueChange)="kind.set($any($event) ?? 'all')" [itemToString]="kindLabel">
+        <hlm-select-trigger size="sm" class="w-36" aria-label="Type"><hlm-select-value /></hlm-select-trigger>
+        <hlm-select-content *hlmSelectPortal>
+          <hlm-select-group>
+            <hlm-select-item value="all">Everything</hlm-select-item>
+            <hlm-select-item value="track">Tracks</hlm-select-item>
+            <hlm-select-item value="jingle">Jingles</hlm-select-item>
+          </hlm-select-group>
+        </hlm-select-content>
+      </hlm-select>
+      <label class="text-muted-foreground flex items-center gap-1.5 text-sm">From <input hlmInput type="date" class="h-8 w-40" [value]="from()" (change)="from.set($any($event.target).value)" /></label>
+      <label class="text-muted-foreground flex items-center gap-1.5 text-sm">To <input hlmInput type="date" class="h-8 w-40" [value]="to()" (change)="to.set($any($event.target).value)" /></label>
+      <a hlmBtn variant="outline" size="sm" class="ms-auto" [href]="csvUrl()" download><ng-icon name="lucideDownload" /> Export CSV</a>
+    </div>
+
+    <div class="overflow-x-auto rounded-lg border">
+      <table hlmTable class="w-full">
+        <thead hlmTHead class="bg-muted/50">
+          <tr hlmTr>
+            <th hlmTh>Played</th>
+            <th hlmTh>Title</th>
+            <th hlmTh class="hidden md:table-cell">Artist</th>
+            <th hlmTh class="hidden sm:table-cell">Source</th>
+            <th hlmTh><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody hlmTBody>
+          @for (entry of entries(); track entry.id) {
+            <tr hlmTr>
+              <td hlmTd class="text-muted-foreground whitespace-nowrap tabular-nums">{{ formatDateTime(entry.played_at) }}</td>
+              <td hlmTd class="max-w-72 truncate font-medium">{{ entry.title }}</td>
+              <td hlmTd class="hidden max-w-56 truncate md:table-cell">{{ entry.artist }}</td>
+              <td hlmTd class="hidden sm:table-cell">
+                @if (source(entry)) {
+                  <span hlmBadge variant="outline">{{ source(entry) }}</span>
+                }
+              </td>
+              <td hlmTd class="text-end">
+                @if (!entry.deleted) {
+                  <button hlmBtn variant="ghost" size="icon-sm" type="button" [attr.aria-label]="'Queue ' + entry.title + ' again'" title="Queue again" (click)="queue(entry)">
+                    <ng-icon name="lucideListPlus" />
+                  </button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      @if (entries()?.length === 0) {
+        <app-empty title="Nothing found" text="Nothing has played that matches these filters." />
+      }
+    </div>
+    <app-pager [total]="total()" [pageIndex]="page()" [pageSize]="pageSize()" one="play" (pageChange)="page.set($event)" (pageSizeChange)="setPageSize($event)" />
+  </div>
+
+  <div hlmTabsContent="reports" class="flex flex-col gap-4">
+    <hlm-select class="self-end" [value]="days()" (valueChange)="days.set($any($event) ?? 30)" [itemToString]="periodLabel">
+      <hlm-select-trigger size="sm" class="w-44" aria-label="Period"><hlm-select-value /></hlm-select-trigger>
+      <hlm-select-content *hlmSelectPortal>
+        <hlm-select-group>
+          @for (key of periodKeys; track key) {
+            <hlm-select-item [value]="key">{{ periods[key] }}</hlm-select-item>
+          }
+        </hlm-select-group>
+      </hlm-select-content>
+    </hlm-select>
+    @if (report(); as report) {
+      <div class="grid gap-4 @xl/main:grid-cols-2 @5xl/main:grid-cols-4">
+        <app-stat-card label="Tracks played" icon="lucideMusic" [value]="report.plays" />
+        <app-stat-card label="Different tracks" icon="lucideTrendingUp" [value]="report.unique_tracks" />
+        <app-stat-card label="Different artists" icon="lucideUsers" [value]="report.unique_artists" />
+        <app-stat-card label="Requests played" icon="lucideListPlus" [value]="report.requests" />
+      </div>
+      <section hlmCard class="gap-3">
+        <div hlmCardHeader><h2 hlmCardTitle>Plays per day</h2></div>
+        <div hlmCardContent><app-series-chart [rows]="perDay()" unit="Plays" label="Plays per day" /></div>
+      </section>
+      <div class="grid items-start gap-4 @4xl/main:grid-cols-2">
+        <section class="grid gap-2">
+          <h2 class="font-medium">Top tracks</h2>
+          <app-data-table [columns]="trackColumns" [data]="report.top_tracks" label="Top tracks" one="track" />
+        </section>
+        <section class="grid gap-2">
+          <h2 class="font-medium">Top artists</h2>
+          <app-data-table [columns]="artistColumns" [data]="report.top_artists" label="Top artists" one="artist" />
+        </section>
+      </div>
+    }
+  </div>
+
+  <div hlmTabsContent="listeners" class="flex flex-col gap-4">
+    <hlm-select class="self-end" [value]="hours()" (valueChange)="hours.set($any($event) ?? 24)" [itemToString]="rangeLabel">
+      <hlm-select-trigger size="sm" class="w-44" aria-label="Time range"><hlm-select-value /></hlm-select-trigger>
+      <hlm-select-content *hlmSelectPortal>
+        <hlm-select-group>
+          @for (key of rangeKeys; track key) {
+            <hlm-select-item [value]="key">{{ ranges[key] }}</hlm-select-item>
+          }
+        </hlm-select-group>
+      </hlm-select-content>
+    </hlm-select>
+    @if (audience(); as audience) {
+      <div class="grid gap-4 @xl/main:grid-cols-2">
+        <app-stat-card label="Peak listeners" icon="lucideTrendingUp" [value]="audience.peak" />
+        <app-stat-card label="Average listeners" icon="lucideHeadphones" [value]="audience.average.toFixed(1)" />
+      </div>
+      @if (points().length > 1) {
+        <section hlmCard class="gap-3">
+          <div hlmCardHeader><h2 hlmCardTitle>Listeners over time</h2></div>
+          <div hlmCardContent><app-series-chart [rows]="points()" unit="Listeners" label="Listeners over time" [height]="260" /></div>
+        </section>
+      } @else {
+        <app-empty icon="lucideHeadphones" title="No listener figures yet" text="They are collected from Icecast every 10 seconds while the admin password is set in Settings." />
+      }
+      <section class="grid gap-2">
+        <h2 class="font-medium">Where listeners left</h2>
+        <p class="text-muted-foreground text-sm">Tracks that were on air when the audience dropped.</p>
+        <app-data-table [columns]="dropColumns" [data]="audience.drop_offs" label="Listener drop-offs" one="track" emptyTitle="Nobody has left mid-track" />
+      </section>
+    }
+  </div>
+</div>

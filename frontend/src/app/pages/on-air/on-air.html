@@ -1,0 +1,138 @@
+@if (status(); as status) {
+  @if (status.on_air.reason === 'none') {
+    <div hlmAlert>
+      <ng-icon name="lucideRadio" />
+      <h2 hlmAlertTitle>Nothing is scheduled</h2>
+      <p hlmAlertDescription>
+        The station is silent. Add a block to the <a routerLink="/timetable">timetable</a>, or pin a playlist or set a fallback from
+        <a routerLink="/playlists">Playlists</a>.
+      </p>
+    </div>
+  }
+
+  <section hlmCard class="py-5">
+    <div hlmCardContent class="flex flex-col gap-5 sm:flex-row sm:items-center">
+      <app-artwork class="mx-auto size-44 rounded-xl sm:mx-0 lg:size-52" [key]="current()?.track?.artwork_s3_key" [jingle]="current()?.kind === 'jingle'" />
+      <div class="flex min-w-0 flex-1 flex-col gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <app-status [tone]="status.is_connected ? 'ok' : status.is_reconnecting ? 'warn' : 'idle'">
+            {{ status.is_connected ? 'On air' : status.is_reconnecting ? 'Reconnecting to Icecast' : 'Off air' }}
+          </app-status>
+          @if (status.on_air.playlist_id) {
+            <a hlmBadge variant="secondary" [routerLink]="['/playlists', status.on_air.playlist_id]">{{ status.on_air.playlist_name }}</a>
+          }
+          <span hlmBadge variant="outline">{{ reason() }}</span>
+          @if (current() && sourceLabel(current()!.source)) {
+            <span hlmBadge>{{ sourceLabel(current()!.source) }}</span>
+          }
+        </div>
+
+        @if (current(); as playing) {
+          <div class="min-w-0">
+            <h2 class="truncate text-2xl font-semibold tracking-tight lg:text-3xl">{{ title(playing) }}</h2>
+            <p class="text-muted-foreground truncate">{{ subtitle(playing) }}</p>
+          </div>
+          <div class="grid gap-1.5">
+            <hlm-progress class="h-2" [value]="progress()" aria-label="Track progress"><hlm-progress-indicator /></hlm-progress>
+            <div class="text-muted-foreground flex justify-between font-mono text-xs tabular-nums">
+              <span>{{ formatDuration(live.elapsed()) }}</span>
+              <span>-{{ formatDuration(remaining()) }}</span>
+            </div>
+          </div>
+        } @else {
+          <div>
+            <h2 class="text-2xl font-semibold tracking-tight">Nothing playing</h2>
+            <p class="text-muted-foreground text-sm">Check the Icecast details in <a class="underline" routerLink="/settings">Settings</a> if this is unexpected.</p>
+          </div>
+        }
+
+        <div class="flex flex-wrap gap-2">
+          <button hlmBtn type="button" [disabled]="!current() || skipping()" (click)="skip()"><ng-icon name="lucideSkipForward" /> Skip</button>
+          @if (current()?.track; as track) {
+            <button hlmBtn variant="outline" type="button" (click)="addToPlaylist(track)"><ng-icon name="lucideListPlus" /> Add to playlist</button>
+            <button hlmBtn variant="outline" type="button" (click)="edit(track)"><ng-icon name="lucidePencil" /> Edit tags</button>
+          }
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="grid gap-4 @xl/main:grid-cols-3 lg:gap-6">
+    <app-stat-card
+      label="Listeners now"
+      icon="lucideHeadphones"
+      [value]="status.listeners ?? '–'"
+      [headline]="status.listeners === null ? 'Icecast stats unavailable' : average() + ' on average'"
+      [detail]="status.listeners === null ? 'Set the admin password in Settings' : 'Over the last 6 hours'"
+    >
+      @if (audienceValues().length > 1) {
+        <app-sparkline visual [values]="audienceValues()" [labels]="audienceLabels()" unit="Listeners" ariaLabel="Listeners over the last 6 hours" />
+      }
+    </app-stat-card>
+    <app-stat-card label="Peak" icon="lucideTrendingUp" [value]="status.listener_peak" headline="Most at once" detail="Since the server started" />
+    <app-stat-card label="Next change" icon="lucideCalendarDays" [value]="nextChange().value" [headline]="nextChange().headline" [detail]="nextChange().detail" />
+  </div>
+
+  <div class="grid items-start gap-4 @4xl/main:grid-cols-5 lg:gap-6">
+    <section hlmCard class="gap-3 @4xl/main:col-span-3">
+      <div hlmCardHeader>
+        <h2 hlmCardTitle>Up next</h2>
+        <p hlmCardDescription>{{ queueLength() }}. Drag to reorder.</p>
+      </div>
+      <div hlmCardContent>
+        <ul cdkDropList (cdkDropListDropped)="drop($event)" class="grid">
+          @for (item of queue(); track item.uid; let i = $index) {
+            <li cdkDrag class="media-row flex items-center gap-3 rounded-lg px-1 py-1.5">
+              <span cdkDragHandle class="text-muted-foreground cursor-grab touch-none p-1" aria-hidden="true"><ng-icon name="lucideGripVertical" /></span>
+              <app-artwork class="size-10" [key]="item.track?.artwork_s3_key" [jingle]="item.kind === 'jingle'" />
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-sm font-medium">{{ title(item) }}</p>
+                <p class="text-muted-foreground truncate text-xs">{{ subtitle(item) }}</p>
+              </div>
+              @if (sourceLabel(item.source) && item.source !== 'jingle') {
+                <span hlmBadge variant="secondary" class="hidden sm:inline-flex">{{ sourceLabel(item.source) }}</span>
+              }
+              <span class="text-muted-foreground hidden w-12 text-end font-mono text-xs tabular-nums md:block">{{ startTimes()[i] }}</span>
+              <app-row-menu [actions]="menu(item, i)" [label]="title(item)" />
+            </li>
+          } @empty {
+            <li><app-empty icon="lucideRadio" title="The queue is empty" text="Press Ctrl K to search for a track and queue it." /></li>
+          }
+        </ul>
+      </div>
+    </section>
+
+    <section hlmCard class="gap-3 @4xl/main:col-span-2">
+      <div hlmCardHeader>
+        <h2 hlmCardTitle>Recently played</h2>
+        <p hlmCardDescription>The last few things on air.</p>
+        <div hlmCardAction><a hlmBtn variant="outline" size="sm" routerLink="/history">All history</a></div>
+      </div>
+      <div hlmCardContent>
+        <ul class="grid">
+          @for (entry of recent() ?? []; track entry.id) {
+            <li class="flex items-center gap-3 py-1.5">
+              <app-artwork class="size-9" [key]="entry.artwork_s3_key" [jingle]="entry.was_jingle" />
+              <div class="min-w-0 flex-1">
+                <p class="truncate text-sm font-medium">{{ entry.title }}</p>
+                <p class="text-muted-foreground truncate text-xs">{{ entry.was_jingle ? 'Jingle' : entry.artist }}</p>
+              </div>
+              <time class="text-muted-foreground font-mono text-xs tabular-nums" [attr.datetime]="entry.played_at">{{ formatTime(entry.played_at) }}</time>
+            </li>
+          } @empty {
+            <li><app-empty title="Nothing yet" text="Tracks show here once they have played." /></li>
+          }
+        </ul>
+      </div>
+    </section>
+  </div>
+} @else {
+  <hlm-skeleton class="h-64 w-full rounded-xl" />
+  <div class="grid gap-4 @xl/main:grid-cols-3">
+    <hlm-skeleton class="h-40" /><hlm-skeleton class="h-40" /><hlm-skeleton class="h-40" />
+  </div>
+  <hlm-skeleton class="h-72 w-full rounded-xl" />
+}
+
+<app-track-editor [(open)]="editorOpen" [track]="editing()" />
+<app-add-to-playlist [(open)]="addOpen" [selection]="adding()" />

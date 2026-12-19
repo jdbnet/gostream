@@ -1,0 +1,225 @@
+@if (schedules(); as list) {
+  <div class="flex flex-wrap items-center gap-2">
+    <hlm-select [value]="viewing()" (valueChange)="$event && show(+$event)" [itemToString]="scheduleLabel">
+      <hlm-select-trigger class="w-52" aria-label="Schedule"><hlm-select-value /></hlm-select-trigger>
+      <hlm-select-content *hlmSelectPortal>
+        <hlm-select-group>
+          @for (schedule of list; track schedule.id) {
+            <hlm-select-item [value]="schedule.id">{{ schedule.name }}{{ schedule.is_active ? ' (live)' : '' }}</hlm-select-item>
+          }
+        </hlm-select-group>
+      </hlm-select-content>
+    </hlm-select>
+    @if (current()?.is_active) {
+      <span hlmBadge><ng-icon name="lucideRadio" /> Live</span>
+    } @else if (current()) {
+      <span hlmBadge variant="outline">Not on air</span>
+      <button hlmBtn size="sm" type="button" (click)="makeLive()"><ng-icon name="lucideRadio" /> Make live</button>
+    }
+    <app-row-menu [actions]="scheduleActions()" [label]="'schedule ' + (current()?.name ?? '')" />
+    <div class="ms-auto flex gap-2">
+      <button hlmBtn variant="outline" size="sm" type="button" [disabled]="!entries().length" (click)="openCopy()"><ng-icon name="lucideCopy" /> Copy a day</button>
+      <button hlmBtn size="sm" type="button" (click)="openEditor(-1)"><ng-icon name="lucidePlus" /> Add block</button>
+    </div>
+  </div>
+
+  @if (pinned(); as playlist) {
+    <div hlmAlert>
+      <ng-icon name="lucideCircleAlert" />
+      <h2 hlmAlertTitle>“{{ playlist.name }}” is pinned to air</h2>
+      <p hlmAlertDescription>The timetable is ignored until you unpin it in Playlists.</p>
+    </div>
+  }
+  @for (warning of warnings(); track warning) {
+    <p class="bg-warning/10 border-warning/30 flex items-start gap-2 rounded-md border px-3 py-2 text-sm" role="status">
+      <ng-icon name="lucideCircleAlert" class="text-warning mt-0.5 shrink-0" aria-hidden="true" /> {{ warning }}
+    </p>
+  }
+
+  @if (narrow()) {
+    <div class="grid grid-cols-7 gap-1" role="group" aria-label="Day">
+      @for (d of week; track d) {
+        <button hlmBtn size="sm" type="button" [variant]="day() === d ? 'default' : 'outline'" [attr.aria-pressed]="day() === d" (click)="day.set(d)">
+          {{ dayNames[d].slice(0, 3) }}
+        </button>
+      }
+    </div>
+  }
+
+  <p class="sr-only" id="block-help">Arrow keys move a block, Shift with up or down changes its length, Enter edits, Delete removes.</p>
+  <div class="bg-card overflow-hidden rounded-xl border select-none">
+    <div class="bg-muted/50 grid border-b text-center text-sm font-medium" [style.grid-template-columns]="'3.5rem repeat(' + shownDays().length + ', minmax(0, 1fr))'">
+      <span></span>
+      @for (d of shownDays(); track d) {
+        <span class="border-s py-2" [class.text-primary]="now().day === d">{{ dayNames[d] }}</span>
+      }
+    </div>
+    <div class="grid h-[72rem]" [style.grid-template-columns]="'3.5rem repeat(' + shownDays().length + ', minmax(0, 1fr))'">
+      <div class="relative" aria-hidden="true">
+        @for (hour of hours; track hour) {
+          <span class="text-muted-foreground absolute inset-x-0 pe-2 pt-0.5 text-end font-mono text-[0.7rem]" [style.top.%]="(hour / 24) * 100">{{ clock(hour * 60) }}</span>
+        }
+      </div>
+      @for (column of columns(); track column.day) {
+        <div
+          class="relative cursor-crosshair border-s bg-[linear-gradient(to_bottom,var(--border)_1px,transparent_1px)] bg-[length:100%_calc(100%/24)]"
+          [attr.data-day]="column.day"
+          (pointerdown)="startCreate($event, column.day)"
+          (click)="tapCreate($event, column.day)"
+        >
+          @for (gap of column.gaps; track gap.start) {
+            <div
+              class="pointer-events-none absolute inset-x-0 bg-[repeating-linear-gradient(135deg,transparent_0_6px,color-mix(in_oklch,var(--muted-foreground)_8%,transparent)_6px_8px)]"
+              [style.top.%]="(gap.start / 1440) * 100"
+              [style.height.%]="((gap.end - gap.start) / 1440) * 100"
+            ></div>
+          }
+          @for (block of column.blocks; track block.index) {
+            <div
+              class="focus-visible:ring-ring absolute cursor-grab touch-none overflow-hidden rounded-md border border-s-4 px-1.5 py-0.5 text-xs shadow-xs outline-none focus-visible:z-10 focus-visible:ring-2"
+              role="button"
+              tabindex="0"
+              aria-describedby="block-help"
+              [attr.data-block]="block.entry.day_of_week + '-' + block.entry.start_minute + '-' + block.entry.playlist_id"
+              [attr.aria-label]="playlistLabel(block.entry.playlist_id) + ', ' + dayNames[column.day] + ' ' + clock(block.entry.start_minute) + ' to ' + clock(block.entry.end_minute)"
+              [style.top.%]="(block.entry.start_minute / 1440) * 100"
+              [style.height.%]="((block.entry.end_minute - block.entry.start_minute) / 1440) * 100"
+              [style.left]="'calc(' + (block.lane / block.lanes) * 100 + '% + 2px)'"
+              [style.width]="'calc(' + 100 / block.lanes + '% - 4px)'"
+              [style.border-color]="colour(block.entry.playlist_id)"
+              [style.background]="'color-mix(in oklab, ' + colour(block.entry.playlist_id) + ' 18%, var(--card))'"
+              (pointerdown)="startDrag($event, block, 'move')"
+              (keydown)="onBlockKey($event, block)"
+            >
+              <span class="absolute inset-x-0 top-0 h-1.5 cursor-ns-resize" aria-hidden="true" (pointerdown)="startDrag($event, block, 'start')"></span>
+              <span class="block truncate font-medium">{{ block.entry.playlist_id ? playlistLabel(block.entry.playlist_id) : 'New block' }}</span>
+              <span class="text-muted-foreground block truncate font-mono text-[0.65rem]">{{ clock(block.entry.start_minute) }} to {{ clock(block.entry.end_minute) }}</span>
+              <span class="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize" aria-hidden="true" (pointerdown)="startDrag($event, block, 'end')"></span>
+            </div>
+          }
+          @if (now().day === column.day) {
+            <div class="bg-destructive pointer-events-none absolute inset-x-0 z-10 h-0.5" [style.top.%]="(now().minute / 1440) * 100" aria-hidden="true">
+              <span class="bg-destructive absolute -start-1 -top-[3px] size-2 rounded-full"></span>
+            </div>
+          }
+        </div>
+      }
+    </div>
+  </div>
+  <p class="text-muted-foreground text-xs">Drag on empty space to add a block. Drag a block to move it, or its edges to resize. Times are in the station's time zone.</p>
+} @else {
+  <hlm-skeleton class="h-96 w-full rounded-xl" />
+}
+
+<hlm-dialog [state]="editorOpen() ? 'open' : 'closed'" (stateChanged)="editorOpen.set($event === 'open')">
+  <hlm-dialog-content class="sm:max-w-md" *hlmDialogPortal>
+    <hlm-dialog-header>
+      <h2 hlmDialogTitle>{{ edit().index >= 0 ? 'Edit block' : 'Add block' }}</h2>
+      <p hlmDialogDescription>What goes on air, and when.</p>
+    </hlm-dialog-header>
+    <form class="grid grid-cols-2 gap-3" (submit)="saveBlock($event)">
+      <div class="col-span-2 grid gap-1.5">
+        <span class="text-sm font-medium" id="block-playlist">Playlist</span>
+        <hlm-select [value]="edit().playlist_id || null" (valueChange)="patch({ playlist_id: +($event ?? 0) })" [itemToString]="playlistLabel">
+          <hlm-select-trigger class="w-full" aria-labelledby="block-playlist"><hlm-select-value placeholder="Choose a playlist" /></hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            <hlm-select-group>
+              @for (playlist of playlists(); track playlist.id) {
+                <hlm-select-item [value]="playlist.id">{{ playlist.name }}</hlm-select-item>
+              }
+            </hlm-select-group>
+          </hlm-select-content>
+        </hlm-select>
+      </div>
+      <div class="col-span-2 grid gap-1.5">
+        <span class="text-sm font-medium" id="block-day">Day</span>
+        <hlm-select [value]="edit().day_of_week" (valueChange)="patch({ day_of_week: +($event ?? 0) })" [itemToString]="dayLabel">
+          <hlm-select-trigger class="w-full" aria-labelledby="block-day"><hlm-select-value /></hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            <hlm-select-group>
+              @for (d of week; track d) {
+                <hlm-select-item [value]="d">{{ dayNames[d] }}</hlm-select-item>
+              }
+            </hlm-select-group>
+          </hlm-select-content>
+        </hlm-select>
+      </div>
+      <label class="grid gap-1.5 text-sm font-medium">Starts <input hlmInput type="time" required [value]="edit().start" (input)="patch({ start: $any($event.target).value })" /></label>
+      <label class="grid gap-1.5 text-sm font-medium">Ends <input hlmInput type="time" required [value]="edit().end" (input)="patch({ end: $any($event.target).value })" /></label>
+      <div class="grid gap-1.5">
+        <span class="text-sm font-medium" id="block-group">Jingle group</span>
+        <hlm-select [value]="edit().jingle_group_id" (valueChange)="patch({ jingle_group_id: +($event ?? 0) })" [itemToString]="groupLabel">
+          <hlm-select-trigger class="w-full" aria-labelledby="block-group"><hlm-select-value /></hlm-select-trigger>
+          <hlm-select-content *hlmSelectPortal>
+            <hlm-select-group>
+              <hlm-select-item [value]="0">Playlist default</hlm-select-item>
+              @for (group of groups(); track group.id) {
+                <hlm-select-item [value]="group.id">{{ group.name }}</hlm-select-item>
+              }
+            </hlm-select-group>
+          </hlm-select-content>
+        </hlm-select>
+      </div>
+      <label class="grid gap-1.5 text-sm font-medium">
+        Jingle every
+        <input hlmInput type="number" min="0" placeholder="Default" [value]="edit().jingle_interval < 0 ? '' : edit().jingle_interval" (input)="interval($any($event.target).value)" />
+      </label>
+      @if (editError() && edit().playlist_id) {
+        <p class="text-destructive col-span-2 text-sm" role="alert">{{ editError() }}</p>
+      }
+      <hlm-dialog-footer class="col-span-2 mt-2 flex-row justify-between sm:justify-between">
+        @if (edit().index >= 0) {
+          <button hlmBtn variant="ghost" type="button" class="text-destructive" (click)="removeBlock()"><ng-icon name="lucideTrash2" /> Remove</button>
+        } @else {
+          <span></span>
+        }
+        <button hlmBtn type="submit" [disabled]="!!editError()">Save block</button>
+      </hlm-dialog-footer>
+    </form>
+  </hlm-dialog-content>
+</hlm-dialog>
+
+<hlm-dialog [state]="copyOpen() ? 'open' : 'closed'" (stateChanged)="copyOpen.set($event === 'open')">
+  <hlm-dialog-content class="sm:max-w-sm" *hlmDialogPortal>
+    <hlm-dialog-header>
+      <h2 hlmDialogTitle>Copy a day</h2>
+      <p hlmDialogDescription>The blocks on the chosen days are replaced.</p>
+    </hlm-dialog-header>
+    <div class="grid gap-1.5">
+      <span class="text-sm font-medium" id="copy-from">Copy from</span>
+      <hlm-select [value]="copyFrom()" (valueChange)="copyFrom.set(+($event ?? 0))" [itemToString]="dayLabel">
+        <hlm-select-trigger class="w-full" aria-labelledby="copy-from"><hlm-select-value /></hlm-select-trigger>
+        <hlm-select-content *hlmSelectPortal>
+          <hlm-select-group>
+            @for (d of week; track d) {
+              <hlm-select-item [value]="d">{{ dayNames[d] }}</hlm-select-item>
+            }
+          </hlm-select-group>
+        </hlm-select-content>
+      </hlm-select>
+    </div>
+    <fieldset class="grid grid-cols-2 gap-2">
+      <legend class="mb-2 text-sm font-medium">To</legend>
+      @for (d of week; track d) {
+        @if (d !== copyFrom()) {
+          <div class="flex items-center gap-2 text-sm">
+            <hlm-checkbox [inputId]="'copy-' + d" [checked]="copyTo().has(d)" (checkedChange)="toggleCopy(d, $event)" />
+            <label [attr.for]="'copy-' + d">{{ dayNames[d] }}</label>
+          </div>
+        }
+      }
+    </fieldset>
+    <hlm-dialog-footer>
+      <button hlmBtn variant="outline" type="button" (click)="copyOpen.set(false)">Cancel</button>
+      <button hlmBtn type="button" [disabled]="!copyTo().size" (click)="copyDay()">Copy</button>
+    </hlm-dialog-footer>
+  </hlm-dialog-content>
+</hlm-dialog>
+
+<app-name-dialog
+  [(open)]="nameOpen"
+  [title]="nameAction() === 'rename' ? 'Rename schedule' : nameAction() === 'duplicate' ? 'Duplicate schedule' : 'New schedule'"
+  [value]="nameValue()"
+  (submitted)="submitName($event)"
+/>
+<app-confirm [(open)]="deleteOpen" [title]="'Delete “' + (current()?.name ?? '') + '”?'" description="All of its blocks go with it. This cannot be undone." (confirmed)="deleteSchedule()" />

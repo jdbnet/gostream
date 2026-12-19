@@ -29,6 +29,7 @@ func (db *DB) migrate() error {
 		{3, migrateSearchIndex},
 		{4, migratePlaylistColumns},
 		{5, migrateTimetables},
+		{6, migrateStation},
 	}
 	for _, step := range steps {
 		done, err := db.migrationApplied(step.version)
@@ -297,4 +298,55 @@ func indexExists(db *DB, table, name string) (bool, error) {
 	var count int
 	err := db.Get(&count, `SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?`, table, name)
 	return count > 0, err
+}
+
+func migrateStation(db *DB) error {
+	columns := []struct {
+		table string
+		col   columnDef
+	}{
+		{"playlists", columnDef{"is_fallback", "INTEGER DEFAULT 0", "TINYINT DEFAULT 0"}},
+		{"playlists", columnDef{"jingle_group_id", "INTEGER DEFAULT 0", "INT DEFAULT 0"}},
+		{"playlists", columnDef{"jingle_interval", "INTEGER DEFAULT -1", "INT DEFAULT -1"}},
+		{"jingles", columnDef{"group_id", "INTEGER DEFAULT 0", "INT DEFAULT 0"}},
+		{"jingles", columnDef{"duration_seconds", "INTEGER DEFAULT 0", "INT DEFAULT 0"}},
+		{"timetable", columnDef{"jingle_group_id", "INTEGER DEFAULT 0", "INT DEFAULT 0"}},
+		{"timetable", columnDef{"jingle_interval", "INTEGER DEFAULT -1", "INT DEFAULT -1"}},
+		{"play_history", columnDef{"title", "TEXT DEFAULT ''", "VARCHAR(512) DEFAULT ''"}},
+		{"play_history", columnDef{"artist", "TEXT DEFAULT ''", "VARCHAR(512) DEFAULT ''"}},
+		{"play_history", columnDef{"source", "TEXT DEFAULT ''", "VARCHAR(32) DEFAULT ''"}},
+	}
+	for _, c := range columns {
+		if err := addColumn(db, c.table, c.col); err != nil {
+			return err
+		}
+	}
+	id := "INTEGER PRIMARY KEY AUTOINCREMENT"
+	if db.driver == "mysql" {
+		id = "INT AUTO_INCREMENT PRIMARY KEY"
+	}
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS jingle_groups (id ` + id + `, name VARCHAR(255) NOT NULL, top_of_hour INTEGER DEFAULT 0)`,
+		`CREATE TABLE IF NOT EXISTS listener_samples (id ` + id + `, sampled_at BIGINT NOT NULL, listeners INTEGER NOT NULL, track_id INTEGER DEFAULT 0)`,
+	}
+	for _, stmt := range statements {
+		if _, err := db.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	for _, idx := range []struct{ name, table, cols string }{
+		{"idx_listener_samples_at", "listener_samples", "sampled_at"},
+		{"idx_play_history_played_at", "play_history", "played_at"},
+	} {
+		exists, err := indexExists(db, idx.table, idx.name)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			if _, err := db.Exec(fmt.Sprintf(`CREATE INDEX %s ON %s (%s)`, idx.name, idx.table, idx.cols)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

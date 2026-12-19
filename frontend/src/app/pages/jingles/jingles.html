@@ -1,0 +1,80 @@
+<p class="text-muted-foreground text-sm">
+  Short clips played between tracks. Put them in groups to give playlists and timetable blocks their own set.
+</p>
+
+<app-uploader endpoint="/api/jingles" label="Upload jingles" [fields]="uploadFields()" (uploaded)="load()" />
+
+<div class="grid items-start gap-4 @4xl/main:grid-cols-[minmax(0,1fr)_20rem] lg:gap-6">
+  <div class="flex min-w-0 flex-col gap-2">
+    <div class="flex flex-wrap gap-1.5" role="group" aria-label="Show group">
+      <button hlmBtn size="sm" type="button" [variant]="filter() === -1 ? 'secondary' : 'ghost'" [attr.aria-pressed]="filter() === -1" (click)="filter.set(-1)">All</button>
+      <button hlmBtn size="sm" type="button" [variant]="filter() === 0 ? 'secondary' : 'ghost'" [attr.aria-pressed]="filter() === 0" (click)="filter.set(0)">Ungrouped</button>
+      @for (group of groups(); track group.id) {
+        <button hlmBtn size="sm" type="button" [variant]="filter() === group.id ? 'secondary' : 'ghost'" [attr.aria-pressed]="filter() === group.id" (click)="filter.set(group.id)">{{ group.name }}</button>
+      }
+    </div>
+
+    <ul class="rounded-lg border">
+      @for (jingle of shown(); track jingle.id) {
+        <li class="media-row flex flex-wrap items-center gap-3 border-b px-3 py-2 last:border-b-0">
+          <button hlmBtn variant="outline" size="icon-sm" type="button" [attr.aria-label]="(previewing() === jingle.id ? 'Stop ' : 'Preview ') + jingle.name" (click)="preview(jingle)">
+            <ng-icon [name]="previewing() === jingle.id ? 'lucidePause' : 'lucidePlay'" />
+          </button>
+          <div class="min-w-32 flex-1">
+            <p class="truncate text-sm font-medium">{{ jingle.name }}</p>
+            <p class="text-muted-foreground text-xs">{{ jingle.duration_seconds ? formatDuration(jingle.duration_seconds) + ' · ' : '' }}Uploaded {{ formatDay(jingle.uploaded_at) }}</p>
+          </div>
+          <hlm-select [value]="jingle.group_id" (valueChange)="move(jingle, $any($event) ?? 0)" [itemToString]="groupLabel">
+            <hlm-select-trigger size="sm" class="w-40" [attr.aria-label]="'Group for ' + jingle.name"><hlm-select-value /></hlm-select-trigger>
+            <hlm-select-content *hlmSelectPortal>
+              <hlm-select-group>
+                <hlm-select-item [value]="0">No group</hlm-select-item>
+                @for (group of groups(); track group.id) {
+                  <hlm-select-item [value]="group.id">{{ group.name }}</hlm-select-item>
+                }
+              </hlm-select-group>
+            </hlm-select-content>
+          </hlm-select>
+          <app-row-menu [actions]="menu(jingle)" [label]="jingle.name" />
+        </li>
+      } @empty {
+        @if (jingles()) {
+          <li><app-empty icon="lucideMic" title="No jingles here" text="Upload a station ident or a sweeper to get started." /></li>
+        }
+      }
+    </ul>
+  </div>
+
+  <section hlmCard class="gap-3">
+    <div hlmCardHeader>
+      <h2 hlmCardTitle>Groups</h2>
+      <p hlmCardDescription>“Top of the hour” groups play an ident as each hour starts.</p>
+      <div hlmCardAction>
+        <button hlmBtn variant="outline" size="icon-sm" type="button" aria-label="New group" (click)="editGroup(null)"><ng-icon name="lucidePlus" /></button>
+      </div>
+    </div>
+    <div hlmCardContent class="grid gap-3">
+      @for (group of groups(); track group.id) {
+        <div class="grid gap-2 rounded-lg border p-3">
+          <div class="flex items-center gap-2">
+            <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ group.name }}</span>
+            <span hlmBadge variant="secondary">{{ count(group.id) }}</span>
+            <button hlmBtn variant="ghost" size="icon-sm" type="button" [attr.aria-label]="'Rename ' + group.name" (click)="editGroup(group)"><ng-icon name="lucidePencil" /></button>
+            <button hlmBtn variant="ghost" size="icon-sm" type="button" class="text-destructive" [attr.aria-label]="'Delete ' + group.name" (click)="deletingGroup.set(group); deleteGroupOpen.set(true)"><ng-icon name="lucideTrash2" /></button>
+          </div>
+          <div class="flex items-center justify-between gap-2 text-sm">
+            <label [attr.for]="'hour-' + group.id" class="text-muted-foreground flex items-center gap-1.5"><ng-icon name="lucideClock" /> Top of the hour</label>
+            <hlm-switch [inputId]="'hour-' + group.id" [checked]="group.top_of_hour" (checkedChange)="setTopOfHour(group, $event)" />
+          </div>
+        </div>
+      } @empty {
+        <p class="text-muted-foreground text-sm">No groups yet. Every jingle is in the general rotation.</p>
+      }
+    </div>
+  </section>
+</div>
+
+<app-name-dialog [(open)]="renameOpen" title="Rename jingle" [value]="renaming()?.name ?? ''" (submitted)="rename($event)" />
+<app-name-dialog [(open)]="groupOpen" [title]="editingGroup() ? 'Rename group' : 'New jingle group'" [value]="editingGroup()?.name ?? ''" (submitted)="saveGroup($event)" />
+<app-confirm [(open)]="deleteOpen" [title]="'Delete “' + (deleting()?.name ?? '') + '”?'" description="The audio file will be removed. This cannot be undone." (confirmed)="remove()" />
+<app-confirm [(open)]="deleteGroupOpen" [title]="'Delete the “' + (deletingGroup()?.name ?? '') + '” group?'" description="Its jingles are kept, without a group." (confirmed)="removeGroup()" />

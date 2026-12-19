@@ -1,9 +1,11 @@
 package stream
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,9 +18,10 @@ const icecastHandshakeTimeout = 15 * time.Second
 // HTTP PUT source handshake. Icecast 2.5+ requires Expect: 100-continue; without
 // it the server sends no response and expects the body immediately, which caused
 // the previous HTTP/1.0 client to block on Read until source-timeout fired.
-func connectIcecastSource(cfg *config.Config) (net.Conn, error) {
-	addr := fmt.Sprintf("%s:%d", cfg.Icecast.Host, cfg.Icecast.Port)
-	conn, err := net.Dial("tcp", addr)
+func connectIcecastSource(ctx context.Context, cfg *config.Config) (net.Conn, error) {
+	addr := net.JoinHostPort(cfg.Icecast.Host, strconv.Itoa(cfg.Icecast.Port))
+	dialer := net.Dialer{Timeout: icecastHandshakeTimeout}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("dial: %w", err)
 	}
@@ -27,6 +30,9 @@ func connectIcecastSource(cfg *config.Config) (net.Conn, error) {
 		conn.Close()
 		return nil, err
 	}
+	// Cancelling closes the socket, which ends a handshake that is still waiting.
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
 
 	handshake := buildIcecastHandshake(cfg)
 	if _, err := conn.Write([]byte(handshake)); err != nil {

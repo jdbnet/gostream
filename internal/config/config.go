@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -60,7 +61,22 @@ type Config struct {
 		JingleInterval        int `yaml:"jingle_interval" json:"jingle_interval"`
 		ReconnectDelaySeconds int `yaml:"reconnect_delay_seconds" json:"reconnect_delay_seconds"`
 		BufferSeconds         int `yaml:"buffer_seconds" json:"buffer_seconds"`
+		// ListenURL is the address listeners (and the web player) use. Empty derives it from the Icecast settings.
+		ListenURL string `yaml:"listen_url" json:"listen_url"`
 	} `yaml:"stream" json:"stream"`
+
+	Public struct {
+		Enabled     bool   `yaml:"enabled" json:"enabled"`
+		Requests    bool   `yaml:"requests" json:"requests"`
+		StationName string `yaml:"station_name" json:"station_name"`
+	} `yaml:"public" json:"public"`
+
+	SSO struct {
+		Enabled      bool   `yaml:"enabled" json:"enabled"`
+		Issuer       string `yaml:"issuer" json:"issuer"`
+		ClientID     string `yaml:"client_id" json:"client_id"`
+		ClientSecret string `yaml:"client_secret" json:"client_secret"`
+	} `yaml:"sso" json:"sso"`
 }
 
 func DefaultDataDir() (string, error) {
@@ -197,6 +213,27 @@ func ApplyTimezone(cfg *Config) error {
 	}
 	time.Local = loc
 	return nil
+}
+
+// EffectiveListenURL is where listeners tune in.
+func (cfg *Config) EffectiveListenURL() string {
+	if cfg.Stream.ListenURL != "" {
+		return cfg.Stream.ListenURL
+	}
+	protocol := cfg.Icecast.Protocol
+	if protocol == "" {
+		protocol = "http"
+	}
+	return fmt.Sprintf("%s://%s:%d/%s", protocol, cfg.Icecast.Host, cfg.Icecast.Port, strings.TrimPrefix(cfg.Icecast.Mount, "/"))
+}
+
+// Dir is the directory holding config.yaml.
+func Dir() (string, error) {
+	path, err := getConfigPath()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Dir(path), nil
 }
 
 func getConfigPath() (string, error) {
