@@ -181,7 +181,8 @@ func TestStopEndsEveryLoop(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
-	listener.Close() // nothing listens, so the engine sits in its reconnect wait
+	listener.Close() // nothing listens, so Icecast sits in its reconnect wait
+	cfg.Icecast.Enabled = true
 	cfg.Icecast.Host, cfg.Icecast.Port = "127.0.0.1", port
 	cfg.Stream.ReconnectDelaySeconds = 60
 	e.Start()
@@ -193,6 +194,22 @@ func TestStopEndsEveryLoop(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("Stop did not return")
 	}
+}
+
+func TestEngineRunsWithoutIcecast(t *testing.T) {
+	e, _, cfg := testEngine(t)
+	cfg.Icecast.Enabled = false
+	e.Start()
+	defer e.Stop()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		status := e.Status()
+		if status.IsConnected && status.ListenURL == "/stream" {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("station should be on air without Icecast: %+v", e.Status())
 }
 
 func TestParseListeners(t *testing.T) {

@@ -48,7 +48,7 @@ type Server struct {
 func NewServer(cfg *config.Config, accounts *auth.Store, frontendFS embed.FS) *Server {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
-	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{"/api/status"}}), gin.Recovery())
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{"/api/status", "/stream"}}), gin.Recovery())
 	// Only a proxy on a private network may say who the client is.
 	_ = r.SetTrustedProxies([]string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1", "fc00::/7"})
 
@@ -117,6 +117,9 @@ func (s *Server) routes(r *gin.Engine) {
 		c.Header("Cache-Control", "no-store")
 		c.Next()
 	})
+
+	r.GET("/stream", s.handleStream)
+	r.HEAD("/stream", s.handleStream)
 
 	// Open to anyone.
 	api.GET("/status", s.handleStatus)

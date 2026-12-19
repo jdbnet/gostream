@@ -21,6 +21,7 @@ export interface Section {
 const mariadb = (c: Config) => c.database.driver === 'mariadb';
 const local = (c: Config) => c.storage.type !== 's3';
 const s3 = (c: Config) => c.storage.type === 's3';
+const icecast = (c: Config) => c.icecast.enabled;
 
 export const SECTIONS: Section[] = [
   {
@@ -49,26 +50,28 @@ export const SECTIONS: Section[] = [
     label: 'Streaming',
     cards: [
       {
-        title: 'Icecast source',
-        description: 'Where the audio is sent.',
+        title: 'Playback',
+        description: 'The station always serves /stream on this server. Icecast is optional.',
         fields: [
-          { path: 'icecast.protocol', label: 'Protocol', kind: 'choice', choices: [{ value: 'http', label: 'HTTP' }, { value: 'https', label: 'HTTPS' }] },
-          { path: 'icecast.host', label: 'Host' },
-          { path: 'icecast.port', label: 'Port', kind: 'number' },
-          { path: 'icecast.mount', label: 'Mount point', placeholder: '/stream' },
-          { path: 'icecast.password', label: 'Source password', kind: 'password' },
-          { path: 'icecast.admin_password', label: 'Admin password', kind: 'password', hint: 'Needed for listener figures.' },
+          { path: 'stream.listen_url', label: 'Listen URL', placeholder: '/stream', hint: 'Leave empty to use /stream on this server. Set a full URL if players elsewhere need one.', wide: true },
           { path: 'icecast.bitrate', label: 'Bitrate (kbps)', kind: 'number' },
           { path: 'icecast.sample_rate', label: 'Sample rate (Hz)', kind: 'number' },
+          { path: 'stream.jingle_interval', label: 'Jingle every (tracks)', kind: 'number', hint: '0 turns jingles off. Playlists and timetable blocks can override it.' },
+          { path: 'stream.buffer_seconds', label: 'Buffer (seconds)', kind: 'number' },
         ],
       },
       {
-        title: 'Playback',
+        title: 'Icecast source',
+        description: 'Also send the same audio to an Icecast server.',
         fields: [
-          { path: 'stream.listen_url', label: 'Listen URL', placeholder: 'Worked out from the Icecast settings', hint: 'The address listeners use, if it differs from the source address.', wide: true },
-          { path: 'stream.jingle_interval', label: 'Jingle every (tracks)', kind: 'number', hint: '0 turns jingles off. Playlists and timetable blocks can override it.' },
-          { path: 'stream.reconnect_delay_seconds', label: 'Reconnect delay (seconds)', kind: 'number' },
-          { path: 'stream.buffer_seconds', label: 'Buffer (seconds)', kind: 'number' },
+          { path: 'icecast.enabled', label: 'Send to Icecast', kind: 'switch', hint: 'Off by default. The built-in /stream mount keeps playing either way.', wide: true },
+          { path: 'icecast.protocol', label: 'Protocol', kind: 'choice', choices: [{ value: 'http', label: 'HTTP' }, { value: 'https', label: 'HTTPS' }], when: icecast },
+          { path: 'icecast.host', label: 'Host', when: icecast },
+          { path: 'icecast.port', label: 'Port', kind: 'number', when: icecast },
+          { path: 'icecast.mount', label: 'Mount point', placeholder: '/stream', when: icecast },
+          { path: 'icecast.password', label: 'Source password', kind: 'password', when: icecast },
+          { path: 'icecast.admin_password', label: 'Admin password', kind: 'password', hint: 'Adds Icecast listeners to the audience figures.', when: icecast },
+          { path: 'stream.reconnect_delay_seconds', label: 'Reconnect delay (seconds)', kind: 'number', when: icecast },
         ],
       },
     ],

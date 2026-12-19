@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -46,6 +45,7 @@ type Config struct {
 	} `yaml:"storage" json:"storage"`
 
 	Icecast struct {
+		Enabled       bool   `yaml:"enabled" json:"enabled"`
 		Protocol      string `yaml:"protocol" json:"protocol"`
 		Host          string `yaml:"host" json:"host"`
 		Port          int    `yaml:"port" json:"port"`
@@ -61,7 +61,7 @@ type Config struct {
 		JingleInterval        int `yaml:"jingle_interval" json:"jingle_interval"`
 		ReconnectDelaySeconds int `yaml:"reconnect_delay_seconds" json:"reconnect_delay_seconds"`
 		BufferSeconds         int `yaml:"buffer_seconds" json:"buffer_seconds"`
-		// ListenURL is the address listeners (and the web player) use. Empty derives it from the Icecast settings.
+		// ListenURL is the address listeners (and the web player) use. Empty uses the built-in /stream mount.
 		ListenURL string `yaml:"listen_url" json:"listen_url"`
 	} `yaml:"stream" json:"stream"`
 
@@ -119,6 +119,7 @@ func DefaultConfig() *Config {
 	cfg.Storage.S3.SecretKey = ""
 	cfg.Storage.S3.PathStyle = true
 
+	cfg.Icecast.Enabled = false
 	cfg.Icecast.Protocol = "http"
 	cfg.Icecast.Host = "localhost"
 	cfg.Icecast.Port = 8000
@@ -220,11 +221,20 @@ func (cfg *Config) EffectiveListenURL() string {
 	if cfg.Stream.ListenURL != "" {
 		return cfg.Stream.ListenURL
 	}
-	protocol := cfg.Icecast.Protocol
-	if protocol == "" {
-		protocol = "http"
+	return "/stream"
+}
+
+// migrateIcecastEnabled keeps Icecast on for configs written before the built-in stream.
+func migrateIcecastEnabled(data []byte, cfg *Config) {
+	var probe struct {
+		Icecast map[string]any `yaml:"icecast"`
 	}
-	return fmt.Sprintf("%s://%s:%d/%s", protocol, cfg.Icecast.Host, cfg.Icecast.Port, strings.TrimPrefix(cfg.Icecast.Mount, "/"))
+	if yaml.Unmarshal(data, &probe) != nil || probe.Icecast == nil {
+		return
+	}
+	if _, ok := probe.Icecast["enabled"]; !ok {
+		cfg.Icecast.Enabled = true
+	}
 }
 
 // Dir is the directory holding config.yaml.
@@ -289,6 +299,7 @@ func Load() (*Config, error) {
 		cfg.Storage.S3.SecretKey = legacy.S3.SecretKey
 		cfg.Storage.S3.PathStyle = legacy.S3.PathStyle
 	}
+	migrateIcecastEnabled(data, cfg)
 	cfg.Normalize()
 	return cfg, nil
 }

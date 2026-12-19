@@ -6,6 +6,8 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"runtime"
+	"runtime/debug"
 	"syscall"
 
 	"gostream/internal/api"
@@ -17,6 +19,8 @@ import (
 var frontendFS embed.FS
 
 func main() {
+	limitMemory()
+
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
@@ -63,4 +67,18 @@ func main() {
 	<-quit
 	log.Println("Shutting down GoStream...")
 	server.Shutdown()
+}
+
+// limitMemory keeps a radio process from holding a desktop-sized runtime.
+// Environment overrides still win so a large library scan can be given more room.
+func limitMemory() {
+	if os.Getenv("GOMAXPROCS") == "" && runtime.GOMAXPROCS(0) > 4 {
+		runtime.GOMAXPROCS(4)
+	}
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(40)
+	}
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(48 << 20)
+	}
 }

@@ -47,7 +47,7 @@ const BARS = Array.from({ length: 48 }, (_, i) => 18 + Math.round(Math.abs(Math.
         </div>
         <div class="grid gap-2">
           <p class="text-xl font-semibold tracking-tight">Your station, always on.</p>
-          <p class="text-muted-foreground text-sm">Library, playlists, jingles and a weekly timetable, streaming to Icecast around the clock.</p>
+          <p class="text-muted-foreground text-sm">Library, playlists, jingles and a weekly timetable, streaming around the clock.</p>
         </div>
       </div>
     </aside>

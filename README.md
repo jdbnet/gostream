@@ -1,6 +1,6 @@
 # GoStream
 
-GoStream is a self-contained internet radio server written in Go. It streams MP3 audio to Icecast with near-zero CPU overhead, keeps the library in SQLite or MariaDB, and serves an embedded Angular interface for running the station.
+GoStream is a self-contained internet radio server written in Go. It streams MP3 audio from a built-in `/stream` mount, can also send that audio to Icecast, keeps the library in SQLite or MariaDB, and serves an embedded Angular interface for running the station.
 
 <p align="center">
   <img src="img/now-playing.png" alt="GoStream now playing dashboard with Cruel Summer on air" width="920" height="575" fetchpriority="high">
@@ -12,7 +12,7 @@ GoStream is a self-contained internet radio server written in Go. It streams MP3
 
 ## Gallery
 
-The shots below are from a live station: current pop tracks, extracted cover art, a full-week timetable, and listeners on the Icecast mount.
+The shots below are from a live station: current pop tracks, extracted cover art, a full-week timetable, and listeners on the stream.
 
 ### On air
 
@@ -120,8 +120,8 @@ The shots below are from a live station: current pop tracks, extracted cover art
     </td>
     <td width="50%" valign="top">
       <figure>
-        <img src="img/settings-streaming.png" alt="Icecast streaming settings" width="720" height="450" loading="lazy">
-        <figcaption><strong>Streaming.</strong> Icecast source, bitrate, listen URL, and jingle cadence.</figcaption>
+        <img src="img/settings-streaming.png" alt="Streaming settings" width="720" height="450" loading="lazy">
+        <figcaption><strong>Streaming.</strong> Built-in listen URL, bitrate, optional Icecast, and jingle cadence.</figcaption>
       </figure>
     </td>
   </tr>
@@ -154,6 +154,8 @@ The shots below are from a live station: current pop tracks, extracted cover art
 
 ## Features
 
+- **Built-in stream**: Serves a public MP3 mount at `/stream` on the same port as the web UI. VLC, Music Assistant, and the in-app player can all open it.
+- **Optional Icecast**: Can also send the same audio to Icecast when that is switched on.
 - **Gapless Streaming**: Direct MP3 frame extraction and stitching without re-encoding.
 - **ICY Metadata**: Injects track metadata into the stream for now-playing info.
 - **Library**: Search, filter, and browse by artist, album, and genre. The track list is virtualised so large libraries stay usable.
@@ -176,12 +178,10 @@ The default stack uses SQLite and local storage (no separate database container)
 ### First-time Setup
 
 1. Open the Web UI and create the first account.
-2. Go to **Settings** and provide your **Icecast Source** details.
-3. Click **Save settings**.
-4. Open **Playlists**, create a playlist, and add tracks. Pin it, or put it on the timetable.
-5. The stream will begin automatically.
+2. Open **Playlists**, create a playlist, and add tracks. Pin it, or put it on the timetable.
+3. The stream begins automatically at `/stream`.
 
-The public player is at `/listen` once it is switched on in Settings.
+The public player is at `/listen` once it is switched on in Settings. Point other players at `http://localhost:8080/stream`. Icecast is optional and can be switched on in Settings.
 
 You can drop MP3 files into the tracks folder under the data volume (`~/.local/share/gostream/media/tracks/` on the host, or the mounted media path in Docker). They are imported on startup when `storage.auto_scan_on_startup` is true, or from **Scan Library** in Settings.
 
@@ -210,6 +210,8 @@ The config file is `~/.config/gostream/config.yaml`. New fields are optional.
 - `storage.tracks_path`, `storage.jingles_path`, `storage.artwork_path`.
 - `storage.auto_scan_on_startup`: scan the local library when the process starts.
 - `storage.transcode_readonly_cache` and `storage.transcode_cache_path`: optional cache for read-only files.
+- `stream.listen_url`: address listeners use. Empty means `/stream` on this server.
+- `icecast.enabled`: also send the stream to Icecast. New installs leave this off. Older configs that never had the field keep Icecast on.
 - `icecast.bitrate` and `icecast.sample_rate`: stream format. Writable uploads are still normalised to 128 kbps. The read-only cache uses these values.
 - Playlist `playback_mode`: `order`, `shuffle` (default, including playlists created before this setting), or `weighted`.
 - Weighted rotation uses `artist_separation` (default 5 tracks) and `track_repeat_hours` (default 4).
@@ -218,5 +220,5 @@ The config file is `~/.config/gostream/config.yaml`. New fields are optional.
 
 ## Development
 
-- Frontend: `cd frontend && npm install && npm start` (proxies `/api` to `http://127.0.0.1:8080`)
+- Frontend: `cd frontend && npm install && npm start` (proxies `/api` and `/stream` to `http://127.0.0.1:8080`)
 - Backend: `go build && ./gostream` (build the frontend to `frontend/dist` first so Go can embed it).

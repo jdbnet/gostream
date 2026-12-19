@@ -1,4 +1,4 @@
-// Package stream feeds MP3 frames to Icecast and decides what plays next.
+// Package stream feeds MP3 frames to the built-in mount, optionally Icecast, and decides what plays next.
 package stream
 
 import (
@@ -97,7 +97,7 @@ type Status struct {
 	Queue          []Item      `json:"queue"`
 	OnAir          OnAir       `json:"on_air"`
 	Next           *NextChange `json:"next_change"`
-	Listeners      *int        `json:"listeners"` // nil when Icecast's admin API is unreachable
+	Listeners      *int        `json:"listeners"` // nil until the engine is on air
 	ListenerPeak   int         `json:"listener_peak"`
 	ListenURL      string      `json:"listen_url"`
 	ServerTime     time.Time   `json:"server_time"`
@@ -118,6 +118,7 @@ type Engine struct {
 	database *db.DB
 	storage  storage.Backend
 	notify   func()
+	hub      *Hub
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -149,6 +150,7 @@ func NewEngine(cfg *config.Config, database *db.DB, store storage.Backend, notif
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Engine{
 		cfg: cfg, database: database, storage: store, notify: notify,
+		hub: newHub(burstBytes(cfg.Stream.BufferSeconds, cfg.Icecast.Bitrate)),
 		ctx: ctx, cancel: cancel,
 		skip:         make(chan struct{}, 1),
 		wake:         make(chan struct{}, 1),
@@ -159,7 +161,7 @@ func NewEngine(cfg *config.Config, database *db.DB, store storage.Backend, notif
 
 func (e *Engine) Start() {
 	e.Refresh()
-	for _, loop := range []func(){e.run, e.scheduleLoop, e.listenerLoop} {
+	for _, loop := range []func(){e.run, e.scheduleLoop, e.listenerLoop, e.icecastLoop} {
 		e.wg.Add(1)
 		go func() {
 			defer e.wg.Done()
@@ -171,7 +173,18 @@ func (e *Engine) Start() {
 // Stop ends every engine goroutine and waits for them.
 func (e *Engine) Stop() {
 	e.cancel()
+	e.hub.Close()
 	e.wg.Wait()
+}
+
+// SubscribeStream joins the built-in mount, including the recent burst of frames.
+func (e *Engine) SubscribeStream() ([][]byte, *Subscription) {
+	return e.hub.Subscribe(true, true)
+}
+
+// StreamTitle is the ICY now-playing string.
+func (e *Engine) StreamTitle() string {
+	return e.hub.Title()
 }
 
 func (e *Engine) Skip() {
@@ -755,9 +768,17 @@ func (e *Engine) setConnection(connected, reconnecting bool) {
 }
 
 func (e *Engine) run() {
+	e.setConnection(true, false)
+	e.feed()
+	e.setConnection(false, false)
+}
+
+func (e *Engine) icecastLoop() {
+	if !e.cfg.Icecast.Enabled {
+		return
+	}
 	delay := func() time.Duration { return time.Duration(max(1, e.cfg.Stream.ReconnectDelaySeconds)) * time.Second }
 	for e.ctx.Err() == nil {
-		e.setConnection(false, true)
 		conn, err := connectIcecastSource(e.ctx, e.cfg)
 		if err != nil {
 			log.Printf("Failed to connect to Icecast: %v", err)
@@ -765,17 +786,44 @@ func (e *Engine) run() {
 			continue
 		}
 		log.Printf("Connected to Icecast")
-		e.setConnection(true, false)
-		err = e.feed(conn)
+		err = e.relayIcecast(conn)
 		conn.Close()
 		if e.ctx.Err() != nil {
 			break
 		}
 		log.Printf("Icecast connection dropped: %v", err)
-		e.setConnection(false, true)
 		sleep(e.ctx, delay())
 	}
-	e.setConnection(false, false)
+}
+
+func (e *Engine) relayIcecast(conn net.Conn) error {
+	ctx, cancel := context.WithCancelCause(e.ctx)
+	defer cancel(nil)
+	go func() {
+		buf := make([]byte, 1)
+		_, err := conn.Read(buf)
+		if err == nil {
+			err = errors.New("icecast closed the connection")
+		}
+		cancel(err)
+	}()
+
+	_, sub := e.hub.Subscribe(false, false)
+	defer sub.Close()
+	for {
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case frame, ok := <-sub.Frames():
+			if !ok {
+				return errors.New("stream closed")
+			}
+			_ = conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
+			if _, err := conn.Write(frame); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // pacer holds the send rate to the audio's own clock, a few seconds ahead of the listener.
@@ -800,21 +848,10 @@ func (p *pacer) wait(frame time.Duration, now time.Time) time.Duration {
 	return max(0, p.sent-elapsed-p.lead)
 }
 
-// feed plays items into one Icecast connection until it fails or the engine stops.
-func (e *Engine) feed(conn net.Conn) error {
-	ctx, cancel := context.WithCancelCause(e.ctx)
-	defer cancel(nil)
-	go func() {
-		buf := make([]byte, 1)
-		_, err := conn.Read(buf)
-		if err == nil {
-			err = errors.New("icecast closed the connection")
-		}
-		cancel(err)
-	}()
-
+// feed plays items into the hub until the engine stops.
+func (e *Engine) feed() {
 	clock := &pacer{lead: time.Duration(max(1, e.cfg.Stream.BufferSeconds)) * time.Second}
-	for ctx.Err() == nil {
+	for e.ctx.Err() == nil {
 		// A skip pressed while nothing was playing must not cut the next item.
 		select {
 		case <-e.skip:
@@ -826,35 +863,38 @@ func (e *Engine) feed(conn net.Conn) error {
 			e.current = nil
 			e.mu.Unlock()
 			select {
-			case <-ctx.Done():
+			case <-e.ctx.Done():
 			case <-e.wake:
 			case <-time.After(time.Second):
 			}
 			continue
 		}
+		if e.storage == nil {
+			sleep(e.ctx, time.Second)
+			continue
+		}
 		source, err := e.storage.GetStream(item.key())
 		if err != nil {
 			log.Printf("Could not open %s: %v", item.key(), err)
-			sleep(ctx, time.Second)
+			sleep(e.ctx, time.Second)
 			continue
 		}
-		err = e.play(ctx, conn, clock, *item, source)
+		err = e.play(e.ctx, clock, *item, source)
 		source.Close()
-		if err != nil && !errors.Is(err, errSkipped) {
-			return err
+		if err != nil && !errors.Is(err, errSkipped) && e.ctx.Err() == nil {
+			log.Printf("Playback stopped: %v", err)
 		}
 	}
-	return context.Cause(ctx)
 }
 
-// play sends one item's frames. Errors returned are connection errors; a bad file just ends early.
-func (e *Engine) play(ctx context.Context, conn net.Conn, clock *pacer, item Item, source io.Reader) error {
+// play sends one item's frames. A bad file just ends early.
+func (e *Engine) play(ctx context.Context, clock *pacer, item Item, source io.Reader) error {
 	e.started(item)
 	reader := bufio.NewReader(source)
 	for {
 		select {
 		case <-ctx.Done():
-			return context.Cause(ctx)
+			return ctx.Err()
 		case <-e.skip:
 			return errSkipped
 		default:
@@ -866,14 +906,11 @@ func (e *Engine) play(ctx context.Context, conn net.Conn, clock *pacer, item Ite
 			}
 			return nil
 		}
-		_ = conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
-		if _, err := conn.Write(frame); err != nil {
-			return err
-		}
+		e.hub.Write(frame)
 		if pause := clock.wait(header.Duration(), time.Now()); pause > 0 {
 			select {
 			case <-ctx.Done():
-				return context.Cause(ctx)
+				return ctx.Err()
 			case <-e.skip:
 				return errSkipped
 			case <-time.After(pause):
@@ -899,19 +936,22 @@ func (e *Engine) started(item Item) {
 	if err := e.database.RecordPlayFrom(id, item.Jingle != nil, item.Source); err != nil {
 		log.Printf("Could not record play: %v", err)
 	}
-	e.mu.Lock()
-	e.current = playing
-	e.fillLocked()
-	e.mu.Unlock()
-	go e.updateIcecastMetadata(artist, title)
-	e.notify()
-}
-
-func (e *Engine) updateIcecastMetadata(artist, title string) {
 	display := title
 	if artist != "" {
 		display = artist + " - " + title
 	}
+	e.hub.SetTitle(display)
+	e.mu.Lock()
+	e.current = playing
+	e.fillLocked()
+	e.mu.Unlock()
+	if e.cfg.Icecast.Enabled {
+		go e.updateIcecastMetadata(display)
+	}
+	e.notify()
+}
+
+func (e *Engine) updateIcecastMetadata(display string) {
 	resp, err := e.icecastAdmin("/admin/metadata?mode=updinfo&mount=" + url.QueryEscape(e.cfg.Icecast.Mount) + "&song=" + url.QueryEscape(display))
 	if err != nil {
 		if e.ctx.Err() == nil {
