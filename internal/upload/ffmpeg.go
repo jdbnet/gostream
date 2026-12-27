@@ -189,6 +189,7 @@ func detectTrailingSilenceStart(inputPath string) float64 {
 
 // NormalizeAudio runs ffmpeg to normalize the input MP3 file to 128kbps CBR, 44100Hz, stereo
 // It also strips silence from the beginning and end of the track.
+// Embedded cover art is copied across: library scans overwrite the original file.
 func NormalizeAudio(inputPath, outputPath string) error {
 	args := []string{"-y", "-threads", "1", "-filter_threads", "1"}
 
@@ -197,7 +198,7 @@ func NormalizeAudio(inputPath, outputPath string) error {
 		args = append(args, "-to", strconv.FormatFloat(trimStart, 'f', 2, 64))
 	}
 
-	args = append(args, "-i", inputPath, "-vn", "-sn", "-dn", "-af", "silenceremove=start_periods=1:start_duration=0.1:start_threshold=-70dB", "-codec:a", "libmp3lame", "-b:a", "128k", "-ar", "44100", "-ac", "2", outputPath)
+	args = append(args, "-i", inputPath, "-map", "0:a:0", "-map", "0:v?", "-c:v", "copy", "-sn", "-dn", "-af", "silenceremove=start_periods=1:start_duration=0.1:start_threshold=-70dB", "-codec:a", "libmp3lame", "-b:a", "128k", "-ar", "44100", "-ac", "2", "-id3v2_version", "3", outputPath)
 
 	cmd := exec.Command("ffmpeg", args...)
 
